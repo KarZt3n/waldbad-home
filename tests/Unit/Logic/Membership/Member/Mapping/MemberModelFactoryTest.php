@@ -42,6 +42,16 @@ final class MemberModelFactoryTest extends TestCase
         self::assertSame('2020-03-01', $member->mandateValidFrom?->format('Y-m-d'));
     }
 
+    public function testKeepsTheCalculatedContributionYear(): void
+    {
+        $current = $this->current()->withContribution(null, 5000, null, 2026);
+
+        $member = (new MemberModelFactory())->rebuildFromRequest($this->request(PayerType::SelfPayer, null, 3, 2027), $current);
+
+        self::assertSame(2026, $member->contributionYear, 'Sonst sperrt jedes Speichern den Beitragsexport bis zur nächsten Neuberechnung.');
+        self::assertSame(5000, $member->contributionAmountCents);
+    }
+
     private function request(PayerType $payerType, ?string $payerMemberId, ?int $month, ?int $year): UpdateMemberRequest
     {
         return new UpdateMemberRequest(

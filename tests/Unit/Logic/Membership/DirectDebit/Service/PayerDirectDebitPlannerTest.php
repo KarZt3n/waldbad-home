@@ -164,6 +164,33 @@ final class PayerDirectDebitPlannerTest extends TestCase
         self::assertStringContainsString('abgelaufen', $draft->blockers[2]->message);
     }
 
+    public function testMandateUnusedForThirtySixMonthsHasLapsed(): void
+    {
+        $payer = $this->member('payer', mandateValidFrom: '2015-03-01');
+        $lastUse = new DirectDebitRecord('old', 'payer', 'MANDAT-1', 2023, SequenceType::Recurring, new \DateTimeImmutable('2023-03-01'), 4000, 'WB-1', new \DateTimeImmutable('2023-02-20 10:00:00'));
+
+        $draft = $this->planner([$payer], records: [$lastUse])->plan('payer', new \DateTimeImmutable(self::NOW));
+
+        self::assertSame('2026-03-01', $draft->mandateLapsesOn?->format('Y-m-d'));
+        self::assertSame([DirectDebitObstacleKind::ExpiredMandate], array_map(static fn (DirectDebitObstacle $blocker): DirectDebitObstacleKind => $blocker->kind, $draft->blockers));
+        self::assertStringContainsString('verfallen', $draft->blockers[0]->message);
+    }
+
+    public function testMandateLapsingBeforeTheCollectionDateIsBlockedButOtherwiseNot(): void
+    {
+        $payer = $this->member('payer', mandateValidFrom: '2015-03-01');
+        // Nächste Fälligkeit: 01.03.2027.
+        $lapsesBefore = new DirectDebitRecord('r', 'payer', 'MANDAT-1', 2024, SequenceType::Recurring, new \DateTimeImmutable('2024-02-15'), 4000, 'WB-1', new \DateTimeImmutable('2024-02-01 10:00:00'));
+        $lapsesAfter = new DirectDebitRecord('r', 'payer', 'MANDAT-1', 2024, SequenceType::Recurring, new \DateTimeImmutable('2024-03-15'), 4000, 'WB-1', new \DateTimeImmutable('2024-02-01 10:00:00'));
+        $otherMandate = new DirectDebitRecord('r', 'payer', 'ALTES-MANDAT', 2020, SequenceType::Recurring, new \DateTimeImmutable('2020-03-01'), 4000, 'WB-1', new \DateTimeImmutable('2020-02-01 10:00:00'));
+
+        self::assertCount(1, $this->planner([$payer], records: [$lapsesBefore])->plan('payer', new \DateTimeImmutable(self::NOW))->blockers);
+        self::assertSame([], $this->planner([$payer], records: [$lapsesAfter])->plan('payer', new \DateTimeImmutable(self::NOW))->blockers);
+        $unused = $this->planner([$payer], records: [$otherMandate])->plan('payer', new \DateTimeImmutable(self::NOW));
+        self::assertSame([], $unused->blockers, 'Ein neues Mandat beginnt ohne Verfall.');
+        self::assertNull($unused->mandateLapsesOn);
+    }
+
     public function testFallsBackToJoinDateWhenMandateDateIsMissing(): void
     {
         $payer = $this->member('payer');

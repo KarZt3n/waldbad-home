@@ -870,6 +870,128 @@ const loadPayerCandidates = () => {
     return payerCandidatesCache;
 };
 
+// Änderungshistorie eines Mitglieds (Reiter „Historie“). Die Feldnamen entsprechen den Eigenschaften
+// des `Member`-Models, die Werte kommen als gespeicherter Text (siehe `MemberChangeDetector`).
+const MEMBER_CHANGE_KIND_LABELS = {created: 'Angelegt', updated: 'Geändert', deleted: 'Gelöscht', restored: 'Aus Export wiederhergestellt'};
+const MEMBER_CHANGE_ACTOR_FALLBACKS = {user: 'Unbekannter Benutzer', member: 'Mitglied', system: 'System'};
+// Die auslösende Funktion (siehe `MemberChangeAction`); Folgeänderungen tragen die auslösende Funktion.
+const MEMBER_CHANGE_ACTION_LABELS = {
+    create_member: 'Mitglied anlegen',
+    update_member: 'Mitglied bearbeiten',
+    delete_member: 'Mitglied löschen',
+    delete_household: 'Familie löschen',
+    transfer_payer: 'Zahler übertragen',
+    create_mandate: 'Mandat erzeugen',
+    add_remark: 'Bemerkung hinzufügen',
+    recalculate_contribution: 'Beitrag neu berechnen',
+    recalculate_all_contributions: 'Beiträge für alle Mitglieder neu berechnen',
+    import_members: 'Mitglieder importieren',
+    export_direct_debit: 'SEPA-Lastschrift exportieren',
+    export_all_direct_debits: 'SEPA-Sammelexport',
+    reset_direct_debit_exports: 'SEPA-Exporte zurücksetzen (Testsystem)',
+    confirm_cancellation: 'Kündigung bestätigen',
+    release_application: 'Mitgliedsantrag annehmen',
+    merge_application: 'Mitgliedsantrag zusammenführen',
+    self_service_update_contact: 'Meine Mitgliedschaft: Daten bearbeiten',
+    self_service_email_consent: 'Meine Mitgliedschaft: E-Mail-Einwilligung',
+    confirm_email_consent: 'E-Mail-Einwilligung bestätigen (Link)',
+    sage_gs_import: 'Sage-GS-Import',
+    sage_gs_mandate_backfill: 'Sage-GS-Mandate ergänzen',
+    exempt_board_families: 'Vorstandsfamilien beitragsfrei stellen',
+};
+const labelFrom = (labels) => (value) => labels[value] || value;
+const formatBoolean = (value) => (value === 'true' ? 'Ja' : 'Nein');
+const formatCents = (value) => formatEuro(Number(value));
+const MEMBER_HISTORY_FIELDS = {
+    memberNumber: ['Mitgliedsnummer'],
+    primaryMemberNumber: ['Hauptnummer'],
+    salutation: ['Anrede', labelFrom(SALUTATION_LABELS)],
+    firstName: ['Vorname'],
+    lastName: ['Nachname'],
+    birthDate: ['Geburtsdatum', formatDateDE],
+    familyRole: ['Familienrolle', labelFrom(FAMILY_ROLE_LABELS)],
+    street: ['Straße'],
+    postalCode: ['PLZ'],
+    city: ['Ort'],
+    email: ['E-Mail'],
+    phone: ['Telefon'],
+    emailConsent: ['E-Mail-Einwilligung', formatBoolean],
+    function: ['Funktion', labelFrom(MEMBER_FUNCTION_LABELS)],
+    joinedAt: ['Eintrittsdatum', formatDateDE],
+    leftAt: ['Austrittsdatum', formatDateDE],
+    contributionLiable: ['Beitragspflichtig', formatBoolean],
+    payerType: ['Zahler', labelFrom(PAYER_TYPE_LABELS)],
+    payerMemberId: ['Zahlendes Mitglied'],
+    paymentMethod: ['Zahlart', labelFrom(PAYMENT_METHOD_LABELS)],
+    paymentInterval: ['Zahlintervall', labelFrom(PAYMENT_INTERVAL_LABELS)],
+    paymentDay: ['Zahlung am', labelFrom(PAYMENT_DAY_LABELS)],
+    nextBookingMonth: ['Nächste Buchung (Monat)'],
+    nextBookingYear: ['Nächste Buchung (Jahr)'],
+    accountHolder: ['Kontoinhaber'],
+    iban: ['IBAN'],
+    bankName: ['Bank'],
+    mandateReference: ['Mandatsreferenz'],
+    mandateValidFrom: ['Mandat gültig von', formatDateDE],
+    mandateValidUntil: ['Mandat gültig bis', formatDateDE],
+    contributionYear: ['Beitragsjahr'],
+    contributionCategory: ['Beitragskategorie', labelFrom(CONTRIBUTION_CATEGORY_LABELS)],
+    contributionAmountCents: ['Beitrag pro Jahr', formatCents],
+    workAssignmentSurchargeCents: ['Arbeitseinsatz-Zuschlag', formatCents],
+    oneTimeCharges: ['Einmalige Gebühr'],
+};
+const memberHistoryValue = (field, value) => {
+    if (value === null || value === undefined || value === '') return '–';
+    const format = MEMBER_HISTORY_FIELDS[field]?.[1];
+
+    return format ? format(value) : value;
+};
+const memberHistoryHeading = (entry) => [
+    element('strong', {text: new Date(entry.occurredAt).toLocaleString('de-DE')}),
+    element('span', {text: ` · ${[
+        MEMBER_CHANGE_KIND_LABELS[entry.kind] || entry.kind,
+        entry.action ? MEMBER_CHANGE_ACTION_LABELS[entry.action] || entry.action : null,
+        entry.actorDisplayName || MEMBER_CHANGE_ACTOR_FALLBACKS[entry.actorType] || entry.actorType,
+    ].filter(Boolean).join(' · ')}`}),
+    ...(entry.changes.length ? [element('span', {className: 'member-history-count', text: entry.changes.length === 1 ? '1 Feld' : `${entry.changes.length} Felder`})] : []),
+];
+// Einträge mit geänderten Feldern sind zugeklappte Akkordeons; „Angelegt“/„Gelöscht“ ohne Felder
+// haben nichts aufzuklappen und bleiben eine einfache Zeile.
+const memberHistoryEntry = (entry) => element('li', {children: entry.changes.length
+    ? [element('details', {className: 'member-history-entry', children: [
+        element('summary', {children: memberHistoryHeading(entry)}),
+        element('ul', {className: 'member-history-changes', children: entry.changes.map((change) => element('li', {children: [
+            element('span', {className: 'member-history-field', text: MEMBER_HISTORY_FIELDS[change.field]?.[0] || change.field}),
+            element('span', {className: 'member-history-old', text: memberHistoryValue(change.field, change.oldValue)}),
+            element('span', {className: 'member-history-arrow', text: '→', attributes: {'aria-label': 'geändert zu'}}),
+            element('span', {className: 'member-history-new', text: memberHistoryValue(change.field, change.newValue)}),
+        ]}))}),
+    ]})]
+    : [element('div', {className: 'member-history-heading', children: memberHistoryHeading(entry)})]});
+const renderMemberHistory = (entries) => {
+    if (!entries.length) return [element('p', {className: 'empty-copy', text: 'Noch keine Änderungen protokolliert.'})];
+    const list = element('ul', {className: 'member-remarks member-history', children: entries.map(memberHistoryEntry)});
+    const accordions = [...list.querySelectorAll('details')];
+    if (!accordions.length) return [list];
+
+    const toggleAll = element('button', {className: 'text-button', attributes: {type: 'button'}});
+    // Der Button zeigt immer die nächste Aktion: Erst wenn alle offen sind, „Alle zuklappen“ — auch
+    // wenn einzelne Einträge von Hand auf- oder zugeklappt wurden.
+    const allOpen = () => accordions.every((details) => details.open);
+    const updateToggle = () => {
+        toggleAll.textContent = allOpen() ? 'Alle zuklappen' : 'Alle aufklappen';
+        toggleAll.setAttribute('aria-expanded', String(allOpen()));
+    };
+    toggleAll.addEventListener('click', () => {
+        const open = !allOpen();
+        accordions.forEach((details) => { details.open = open; });
+        updateToggle();
+    });
+    accordions.forEach((details) => details.addEventListener('toggle', updateToggle));
+    updateToggle();
+
+    return [element('div', {className: 'member-history-toolbar', children: [toggleAll]}), list];
+};
+
 const PAYER_TRANSFER_FIELDS = [
     ['accountHolder', 'Kontoinhaber'],
     ['iban', 'IBAN'],
@@ -1263,8 +1385,9 @@ const openMemberDialog = async (member, onSaved, loadedHousehold = undefined, lo
     const mandateReference = field('Mandatsreferenz', `member-mandate-reference-${suffix}`, member?.mandateReference || '');
     const mandateValidFrom = field('Mandat gültig von', `member-mandate-valid-from-${suffix}`, member?.mandateValidFrom || '', 'date');
     const mandateValidUntil = field('Mandat gültig bis', `member-mandate-valid-until-${suffix}`, member?.mandateValidUntil || '', 'date');
-    // Ein neues Mitglied hat noch kein SEPA-Mandat; es wird hier erzeugt (Referenz =
-    // „WV-<Mitgliedsnummer>-00001“, Datum = Eintrittsdatum, siehe `CreateMemberMandateUseCase`).
+    // Neue SEPA-Selbstzahler bekommen das Mandat schon bei der Anlage; der Button ist für Mitglieder,
+    // die erst später auf SEPA umgestellt werden (Referenz „WV-<Mitgliedsnummer>-00001“, Datum =
+    // Eintrittsdatum, siehe `Member::withFirstMandate()`).
     const createMandateButton = member && canEditModule('members')
         ? element('button', {className: 'secondary-button', text: 'Mandat erzeugen', attributes: {type: 'button'}})
         : null;
@@ -1719,6 +1842,21 @@ const openMemberDialog = async (member, onSaved, loadedHousehold = undefined, lo
         }
     };
 
+    // Wird bei jedem Öffnen des Reiters neu geladen: Speichern, Neuberechnung oder Zahlerwechsel bei
+    // geöffnetem Dialog erzeugen neue Einträge.
+    const historySection = member
+        ? element('div', {className: 'member-history-panel', children: [element('p', {className: 'empty-copy', text: 'Historie wird geladen …'})]})
+        : null;
+    const loadHistory = async () => {
+        if (!historySection) return;
+        try {
+            const data = await request(`/api/admin/v1/members/${member.id}/history`);
+            historySection.replaceChildren(...renderMemberHistory(data.entries));
+        } catch (error) {
+            historySection.replaceChildren(element('p', {className: 'empty-copy', text: error.message}));
+        }
+    };
+
     const tabs = [
         ['stammdaten', 'Stammdaten', [
             element('fieldset', {children: [
@@ -1768,7 +1906,7 @@ const openMemberDialog = async (member, onSaved, loadedHousehold = undefined, lo
                 accountHolder, iban, bankName,
                 fieldRow([mandateReference, mandateValidFrom, mandateValidUntil], 3),
                 ...(createMandateButton ? [createMandateButton] : []),
-                element('small', {text: 'Kontoinhaber, IBAN und Mandatsreferenz sind nur für Selbstzahler mit SEPA-Lastschrift erforderlich und werden nur bei dieser Zahlart bearbeitbar. Zahlt ein anderes Mitglied, werden Kontodaten und nächste Buchung geleert. „Gültig von/bis“ stammt aus dem Sage-GS-Bestand (MANDATABDATUM/MANDATBISDATUM) und kann hier gepflegt werden.'}),
+                element('small', {text: 'Kontoinhaber, IBAN und Mandatsreferenz sind nur für Selbstzahler mit SEPA-Lastschrift erforderlich und werden nur bei dieser Zahlart bearbeitbar. Bleibt die Mandatsreferenz bei der Anlage leer, wird das Mandat automatisch erzeugt (WV-<Mitgliedsnummer>-00001, gültig ab Eintrittsdatum). Zahlt ein anderes Mitglied, werden Kontodaten und nächste Buchung geleert. „Gültig von/bis“ stammt aus dem Sage-GS-Bestand (MANDATABDATUM/MANDATBISDATUM) und kann hier gepflegt werden.'}),
             ]}),
             ...(contributionSection ? [contributionSection] : []),
             ...(payerSection ? [payerSection] : []),
@@ -1777,6 +1915,7 @@ const openMemberDialog = async (member, onSaved, loadedHousehold = undefined, lo
         ...(member ? [['bemerkungen', 'Bemerkungen', [
             element('fieldset', {children: [element('legend', {text: 'Bemerkungen'}), remarksList, newRemark, addRemarkButton]}),
         ]]] : []),
+        ...(member ? [['historie', 'Historie', [historySection]]] : []),
     ];
 
     let activeTab = tabs[0][0];
@@ -1792,6 +1931,7 @@ const openMemberDialog = async (member, onSaved, loadedHousehold = undefined, lo
         const body = dialog.querySelector('.member-dialog-body');
         if (body) body.scrollTop = 0;
         if (key === 'arbeitseinsaetze') loadWorkAssignments();
+        if (key === 'historie') loadHistory();
     };
     const updateTabStrip = () => {
         tabStrip.replaceChildren(...tabs.map(([key, label]) => {
@@ -2338,6 +2478,28 @@ const directDebitKindHint = (preview) => {
         : `Beitragsjahr ${preview.contributionYear}: Nach dem Export rückt „Nächste Buchung“ um ein Jahr vor.`;
 };
 
+// Nur auf dem ddev-Testsystem (`resetAvailable`, siehe `DirectDebitResetAvailability`): setzt einen
+// Zahler (`payerId`) oder alle auf „noch kein Export gezogen“ zurück — Historie aller Arten,
+// eingezogene Einmalgebühren und „Nächste Buchung“ (siehe `ResetDirectDebitExportsUseCase`).
+const resetDirectDebitExports = async (payerId = null) => {
+    const confirmed = await confirmAction(
+        payerId ? 'SEPA-Exporte dieses Zahlers zurücksetzen?' : 'Alle SEPA-Exporte zurücksetzen?',
+        `Nur auf dem Testsystem: Die Lastschrift-Historie ${payerId ? 'dieses Zahlers' : 'aller Zahler'} (Beiträge, Arbeitseinsatz-Pauschale, Einmalgebühren) wird gelöscht, Einmalgebühren gelten wieder als offen und die „Nächste Buchung“ steht wieder auf dem ersten exportierten Beitragsjahr – als wäre noch kein Export gezogen worden. Aus Sage übernommene Einträge bleiben.`,
+        'Zurücksetzen',
+    );
+    if (!confirmed) return false;
+    try {
+        const result = await request(payerId ? `/api/admin/v1/members/${payerId}/direct-debit-records` : '/api/admin/v1/direct-debit-records', {method: 'DELETE'});
+        toast(`${result.removedExports} Export-Einträge entfernt, „Nächste Buchung“ bei ${result.resetPayers} Zahlern zurückgesetzt.`);
+
+        return true;
+    } catch (error) {
+        toast(error.message, 'error');
+
+        return false;
+    }
+};
+
 const openDirectDebitDialog = async (memberId, onExported = async () => {}, kind = 'contribution') => {
     let preview;
     try {
@@ -2425,6 +2587,7 @@ const openDirectDebitDialog = async (memberId, onExported = async () => {}, kind
                 directDebitDataRow('Bank', preview.bankName),
                 directDebitDataRow('Mandatsreferenz', preview.mandateReference),
                 directDebitDataRow('Mandat unterschrieben am', formatDateDE(preview.mandateSignedOn)),
+                directDebitDataRow('Mandat verfällt ohne Nutzung am', preview.mandateLapsesOn ? formatDateDE(preview.mandateLapsesOn) : 'Noch nicht über diese Verwaltung genutzt'),
                 directDebitDataRow('Zahlintervall', PAYMENT_INTERVAL_LABELS[preview.paymentInterval] || preview.paymentInterval),
                 directDebitDataRow('Letzte Lastschrift', !preview.lastDebit
                     ? 'Noch keine über diese Verwaltung'
@@ -2449,6 +2612,20 @@ const openDirectDebitDialog = async (memberId, onExported = async () => {}, kind
         message,
         element('div', {className: 'confirm-dialog-actions', children: [cancel, submit]}),
     ]});
+    if (preview.resetAvailable) {
+        const reset = element('button', {className: 'secondary-button direct-debit-reset', text: 'Exporte zurücksetzen (Testsystem)', attributes: {type: 'button'}});
+        reset.addEventListener('click', async () => {
+            reset.disabled = true;
+            if (await resetDirectDebitExports(preview.payerId)) {
+                dialog.close();
+                await onExported();
+                await openDirectDebitDialog(memberId, onExported, preview.kind);
+                return;
+            }
+            reset.disabled = false;
+        });
+        form.querySelector('.confirm-dialog-actions').prepend(reset);
+    }
     cancel.addEventListener('click', () => dialog.close());
     dialog.addEventListener('close', () => dialog.remove());
     form.addEventListener('submit', async (event) => {
@@ -2538,6 +2715,8 @@ const directDebitOverviewPanel = (kind = 'contribution') => {
     const recalculate = element('button', {className: 'secondary-button', text: 'Beiträge neu berechnen', attributes: {type: 'button'}});
     const exportAll = element('button', {className: 'button', text: 'Alle exportieren', attributes: {type: 'button'}});
     exportAll.disabled = true;
+    const resetAll = element('button', {className: 'secondary-button direct-debit-reset', text: 'Alle Exporte zurücksetzen (Testsystem)', attributes: {type: 'button'}});
+    resetAll.hidden = true;
     let overview = null;
     const state = {obstacleKind: ''};
     const openSections = {invalid: false, valid: false, withoutAmount: false, inactive: false};
@@ -2571,6 +2750,7 @@ const directDebitOverviewPanel = (kind = 'contribution') => {
         }
         exportAll.disabled = overview.valid.length === 0;
         exportAll.textContent = `Alle exportieren (${overview.valid.length})`;
+        resetAll.hidden = !overview.resetAvailable;
         body.replaceChildren(
             sepaAccordion(openSections, 'invalid', 'Nicht exportierbar', String(overview.invalid.length), [
                 element('p', {className: 'field-hint', text: 'Diese Zahler sind nicht im Sammelexport enthalten. Zum Prüfen oder Einzelexport einen Datensatz anklicken.'}),
@@ -2614,6 +2794,15 @@ const directDebitOverviewPanel = (kind = 'contribution') => {
         }
     });
 
+    resetAll.addEventListener('click', async () => {
+        resetAll.disabled = true;
+        try {
+            if (await resetDirectDebitExports()) await load();
+        } finally {
+            resetAll.disabled = false;
+        }
+    });
+
     exportAll.addEventListener('click', async () => {
         if (!overview?.valid.length) return;
         const dueDates = new Map();
@@ -2650,7 +2839,7 @@ const directDebitOverviewPanel = (kind = 'contribution') => {
     return {
         panel: element('div', {className: 'member-dialog-panel', children: [
             // Neu berechnen betrifft Beitrag und Pauschale, nicht die Einmalgebühren.
-            element('div', {className: 'direct-debit-overview-controls direct-debit-overview-actions', children: kind === 'one_time_charge' ? [exportAll] : [year.field, recalculate, exportAll]}),
+            element('div', {className: 'direct-debit-overview-controls direct-debit-overview-actions', children: kind === 'one_time_charge' ? [resetAll, exportAll] : [year.field, recalculate, resetAll, exportAll]}),
             body,
         ]}),
         load,
@@ -2767,6 +2956,8 @@ const workAssignmentRefundPanel = () => {
     const executionDateInput = executionDateField.querySelector('input');
     const exportAll = element('button', {className: 'button', text: 'Alle exportieren', attributes: {type: 'button'}});
     exportAll.disabled = true;
+    const resetAll = element('button', {className: 'secondary-button direct-debit-reset', text: 'Alle Exporte zurücksetzen (Testsystem)', attributes: {type: 'button'}});
+    resetAll.hidden = true;
     let overview = null;
     const state = {obstacleKind: ''};
     const openSections = {invalid: false, valid: true, withoutAmount: false};
@@ -2802,6 +2993,7 @@ const workAssignmentRefundPanel = () => {
         if (!executionDateInput.value) executionDateInput.value = overview.defaultExecutionDate;
         exportAll.disabled = overview.valid.length === 0;
         exportAll.textContent = `Alle exportieren (${overview.valid.length})`;
+        resetAll.hidden = !overview.resetAvailable;
         body.replaceChildren(
             element('p', {className: 'field-hint', text: 'Gutschrift je Zahler: geleistete Stunden des Zahlers und aller, für die er zahlt, × Satz je Stunde, höchstens deren Arbeitseinsatz-Zuschläge. Ein Selbstzahler im selben Haushalt erhält eine eigene Gutschrift. Bereits überwiesene Beträge des Jahres werden abgezogen.'}),
             sepaAccordion(openSections, 'invalid', 'Nicht überweisbar', String(overview.invalid.length), [
@@ -2821,6 +3013,15 @@ const workAssignmentRefundPanel = () => {
     };
 
     yearSelect.addEventListener('change', () => load());
+    resetAll.addEventListener('click', async () => {
+        resetAll.disabled = true;
+        try {
+            if (await resetDirectDebitExports()) await load();
+        } finally {
+            resetAll.disabled = false;
+        }
+    });
+
     exportAll.addEventListener('click', async () => {
         if (!overview?.valid.length) return;
         if (!executionDateInput.value) {

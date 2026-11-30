@@ -38,4 +38,9 @@ readonly class DirectDebitRecordManager implements DirectDebitRecordManagerInter
     {
         $this->processor->reassignPayer($fromPayerMemberId, $toPayerMemberId);
     }
+
+    public function deleteAll(array $recordIds): void
+    {
+        $this->processor->deleteAll($recordIds);
+    }
 }

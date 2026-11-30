@@ -52,6 +52,8 @@ use App\Logic\Membership\Member\Model\PaymentMethod;
  */
 readonly class PayerDirectDebitPlanner
 {
+    private const int MANDATE_LAPSE_MONTHS = 36;
+
     public function __construct(
         private MemberManagerInterface $members,
         private ContributionRateManagerInterface $rates,
@@ -210,6 +212,7 @@ readonly class PayerDirectDebitPlanner
         }
 
         $mandateSignedOn = $payer->mandateValidFrom ?? $payer->joinedAt;
+        $mandateLapsesOn = $this->mandateLapsesOn($payer, $records);
         if ($payer->mandateValidFrom === null) {
             $warnings[] = sprintf('Kein Mandatsdatum hinterlegt – es wird das Eintrittsdatum %s verwendet.', $payer->joinedAt->format('d.m.Y'));
         }
@@ -242,7 +245,7 @@ readonly class PayerDirectDebitPlanner
             mandateSignedOn: $mandateSignedOn,
             creditor: $creditor,
             positions: $positions,
-            blockers: [...$this->blockers($payer, $creditor->isComplete(), $now, $withoutPayer), ...$contributionBlockers],
+            blockers: [...$this->blockers($payer, $creditor->isComplete(), $now, $withoutPayer, $mandateLapsesOn, $collectionDate), ...$contributionBlockers],
             warnings: $warnings,
             defaultCollectionDate: $collectionDate,
             // Mandatsreferenz, Gläubiger-ID, Zahlungsempfänger und Art der Lastschrift.
@@ -258,7 +261,28 @@ readonly class PayerDirectDebitPlanner
             collectedRecord: $collectedRecord,
             kind: $kind,
             inactive: $entries !== [] && array_all($entries, static fn (Member $entry): bool => $entry->hasLeft($chargedAt)),
+            mandateLapsesOn: $mandateLapsesOn,
         );
+    }
+
+    /**
+     * Nach dem SEPA-Regelwerk verfällt ein Mandat, wenn 36 Monate lang keine Lastschrift darauf
+     * eingereicht wurde. Maßgeblich ist die letzte Fälligkeit mit dieser Mandatsreferenz in der
+     * Lastschrift-Historie (auch die Sage-Übernahme). Ohne Eintrag ist unbekannt, ob und wann das
+     * Mandat außerhalb dieser Verwaltung zuletzt genutzt wurde — dann wird nichts angenommen.
+     *
+     * @param list<DirectDebitRecord> $records
+     */
+    private function mandateLapsesOn(Member $payer, array $records): ?\DateTimeImmutable
+    {
+        $lastUse = null;
+        foreach ($records as $record) {
+            if ($record->mandateReference === $payer->mandateReference && ($lastUse === null || $record->collectionDate > $lastUse)) {
+                $lastUse = $record->collectionDate;
+            }
+        }
+
+        return $lastUse?->setTime(0, 0)->modify(sprintf('+%d months', self::MANDATE_LAPSE_MONTHS));
     }
 
     /**
@@ -339,7 +363,7 @@ readonly class PayerDirectDebitPlanner
     /**
      * @return list<DirectDebitObstacle>
      */
-    private function blockers(Member $payer, bool $creditorComplete, \DateTimeImmutable $now, bool $withoutPayer): array
+    private function blockers(Member $payer, bool $creditorComplete, \DateTimeImmutable $now, bool $withoutPayer, ?\DateTimeImmutable $mandateLapsesOn, \DateTimeImmutable $collectionDate): array
     {
         $blockers = [];
         if ($withoutPayer) {
@@ -363,6 +387,13 @@ readonly class PayerDirectDebitPlanner
         }
         if ($payer->mandateValidUntil !== null && $payer->mandateValidUntil->format('Y-m-d') < $now->format('Y-m-d')) {
             $blockers[] = new DirectDebitObstacle(DirectDebitObstacleKind::ExpiredMandate, sprintf('Das SEPA-Mandat des Zahlers ist abgelaufen (gültig bis %s).', $payer->mandateValidUntil->format('d.m.Y')));
+        } elseif ($mandateLapsesOn !== null && $mandateLapsesOn->format('Y-m-d') <= $collectionDate->format('Y-m-d')) {
+            $blockers[] = new DirectDebitObstacle(DirectDebitObstacleKind::ExpiredMandate, sprintf(
+                'Das SEPA-Mandat des Zahlers ist verfallen: Die letzte Lastschrift darauf war am %s fällig, nach %d Monaten ohne Nutzung (%s) gilt es nicht mehr. Bitte ein neues Mandat einholen und mit neuer Mandatsreferenz und Unterschriftsdatum hinterlegen (Mitglied → Beitragsdaten → Kontodaten).',
+                $mandateLapsesOn->modify(sprintf('-%d months', self::MANDATE_LAPSE_MONTHS))->format('d.m.Y'),
+                self::MANDATE_LAPSE_MONTHS,
+                $mandateLapsesOn->format('d.m.Y'),
+            ));
         }
 
         return $blockers;

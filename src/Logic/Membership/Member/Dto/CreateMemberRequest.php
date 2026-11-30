@@ -35,7 +35,7 @@ readonly class CreateMemberRequest
         /** Nur für Selbstzahler erforderlich. */
         public ?string $iban,
         public ?string $bankName,
-        /** Null bedeutet: Mandatsreferenz = eigene Mitgliedsnummer (nur für Selbstzahler relevant). */
+        /** Null: Bei einer neuen Mitgliedschaft erzeugt die Anlage für SEPA-Selbstzahler das erste Mandat (siehe `Member::withFirstMandate()`). */
         public ?string $mandateReference,
         public PaymentMethod $paymentMethod,
         public PaymentInterval $paymentInterval,

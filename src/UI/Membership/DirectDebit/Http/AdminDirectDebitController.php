@@ -17,6 +17,8 @@ use App\Logic\Membership\DirectDebit\Query\GetDirectDebitOverviewQuery;
 use App\Logic\Membership\DirectDebit\Query\GetPayerDirectDebitPreviewQuery;
 use App\Logic\Membership\DirectDebit\UseCase\ExportAllDirectDebitsUseCase;
 use App\Logic\Membership\DirectDebit\UseCase\ExportPayerDirectDebitUseCase;
+use App\Logic\Membership\DirectDebit\Dto\ResetDirectDebitExportsResponse;
+use App\Logic\Membership\DirectDebit\UseCase\ResetDirectDebitExportsUseCase;
 use App\Logic\Membership\DirectDebit\UseCase\UpdateDirectDebitCreditorUseCase;
 use App\Logic\Settings\Pin\Model\ProtectedAction;
 use App\Logic\Settings\Pin\UseCase\VerifyPinUseCase;
@@ -35,6 +37,10 @@ use Symfony\Component\Routing\Attribute\Route;
  */
 final class AdminDirectDebitController extends AbstractController
 {
+    public function __construct(private readonly DirectDebitResetAvailability $resetAvailability)
+    {
+    }
+
     #[Route('/api/admin/v1/direct-debit-creditor', name: 'api_admin_direct_debit_creditor_get', methods: ['GET'])]
     public function creditor(GetDirectDebitCreditorQuery $query): JsonResponse
     {
@@ -62,7 +68,10 @@ final class AdminDirectDebitController extends AbstractController
     {
         $this->denyAccessUnlessGranted(Permission::MembersEdit->value);
 
-        return new JsonResponse($this->previewToArray($query->execute($id, $this->kind($request->query->getString('kind')))));
+        return new JsonResponse([
+            ...$this->previewToArray($query->execute($id, $this->kind($request->query->getString('kind')))),
+            'resetAvailable' => $this->resetAvailability->isAvailable(),
+        ]);
     }
 
     // POST statt GET: der optionale PIN landet im JSON-Body statt in der Query-String.
@@ -112,7 +121,40 @@ final class AdminDirectDebitController extends AbstractController
             'withoutAmount' => array_map($this->overviewEntryToArray(...), $overview->withoutAmount),
             'inactive' => array_map($this->overviewEntryToArray(...), $overview->inactive),
             'obstacleCategories' => $overview->obstacleCategories,
+            'resetAvailable' => $this->resetAvailability->isAvailable(),
         ]);
+    }
+
+    #[Route('/api/admin/v1/members/{id}/direct-debit-records', name: 'api_admin_member_direct_debit_reset', methods: ['DELETE'])]
+    public function resetPayer(string $id, ResetDirectDebitExportsUseCase $useCase): JsonResponse
+    {
+        $this->denyAccessUnlessResetAvailable();
+
+        return new JsonResponse($this->resetToArray($useCase->execute($id)));
+    }
+
+    #[Route('/api/admin/v1/direct-debit-records', name: 'api_admin_direct_debit_reset_all', methods: ['DELETE'])]
+    public function resetAll(ResetDirectDebitExportsUseCase $useCase): JsonResponse
+    {
+        $this->denyAccessUnlessResetAvailable();
+
+        return new JsonResponse($this->resetToArray($useCase->execute(null)));
+    }
+
+    private function denyAccessUnlessResetAvailable(): void
+    {
+        $this->denyAccessUnlessGranted(Permission::MembersEdit->value);
+        if (!$this->resetAvailability->isAvailable()) {
+            throw $this->createNotFoundException();
+        }
+    }
+
+    /**
+     * @return array{removedExports: int, resetPayers: int}
+     */
+    private function resetToArray(ResetDirectDebitExportsResponse $response): array
+    {
+        return ['removedExports' => $response->removedExports, 'resetPayers' => $response->resetPayers];
     }
 
     // POST statt GET: der optionale PIN landet im JSON-Body statt in der Query-String.
@@ -207,6 +249,7 @@ final class AdminDirectDebitController extends AbstractController
             'bankName' => $preview->bankName,
             'mandateReference' => $preview->mandateReference,
             'mandateSignedOn' => $preview->mandateSignedOn,
+            'mandateLapsesOn' => $preview->mandateLapsesOn,
             'paymentInterval' => $preview->paymentInterval,
             'creditor' => $this->creditorToArray($preview->creditor),
             'positions' => array_map(static fn (DirectDebitPositionResponse $position): array => [

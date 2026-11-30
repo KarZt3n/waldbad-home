@@ -157,6 +157,35 @@ final class MemberSelfServiceWorkflowTest extends WebTestCase
      * Kein Unterschied im Verhalten, ob die E-Mail-Adresse zu einem Mitglied gehört oder nicht —
      * sonst ließe sich darüber herausfinden, welche Adressen als Mitglied existieren.
      */
+    public function testSelfServiceChangeIsAttributedToTheMemberEvenWhileAnAdminIsLoggedIn(): void
+    {
+        $csrfToken = $this->loginAsSuperAdmin();
+        $memberId = $this->createMember($csrfToken, 'erika@example.test');
+        $this->client->jsonRequest('POST', '/api/public/v1/member-access/tokens', ['email' => 'erika@example.test', 'birthDate' => '1990-06-15']);
+        self::assertResponseStatusCodeSame(202);
+
+        $this->client->jsonRequest('POST', '/api/public/v1/member-access/member-updates', [
+            'token' => FixedSecureTokenGenerator::TOKEN,
+            'password' => FixedAccessPasswordGenerator::PASSWORD,
+            'memberId' => $memberId,
+            'firstName' => 'Erika',
+            'lastName' => 'Musterfrau',
+            'street' => 'Kirchanger 14',
+            'postalCode' => '14822',
+            'city' => 'Brück',
+            'email' => 'erika@example.test',
+        ]);
+        self::assertResponseIsSuccessful();
+
+        $this->client->request('GET', '/api/admin/v1/members/'.$memberId.'/history', server: ['HTTP_X_CSRF_TOKEN' => $csrfToken]);
+        self::assertResponseIsSuccessful();
+        $change = $this->entry($this->arrayList($this->responseData(), 'entries')[0]);
+        self::assertSame('member', $this->string($change, 'actorType'));
+        self::assertNull($change['actorDisplayName']);
+        self::assertSame('self_service_update_contact', $this->string($change, 'action'));
+        self::assertSame([['field' => 'city', 'oldValue' => 'Borkheide', 'newValue' => 'Brück']], $change['changes']);
+    }
+
     public function testRequestingAccessForAnUnknownEmailRespondsTheSameWayButCreatesNoUsableToken(): void
     {
         $this->client->jsonRequest('POST', '/api/public/v1/member-access/tokens', ['email' => 'unknown@example.test', 'birthDate' => '1990-06-15']);

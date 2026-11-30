@@ -7,6 +7,9 @@ use App\Logic\Membership\Member\Dto\MemberListEntryResponse;
 use App\Logic\Membership\Member\Dto\MemberResponse;
 use App\Logic\Membership\Member\Dto\MemberSnapshotResponse;
 use App\Logic\Membership\Member\Exception\MemberNotFoundException;
+use App\Logic\Membership\Member\History\Dto\MemberHistoryEntryResponse;
+use App\Logic\Membership\Member\History\Dto\MemberHistoryResponse;
+use App\Logic\Membership\Member\History\Model\MemberFieldChange;
 use App\Logic\Membership\Member\Manager\MemberManagerInterface;
 use App\Logic\Membership\Member\Model\ContributionCharge;
 use App\Logic\Membership\Member\Model\Member;
@@ -149,6 +152,28 @@ readonly class MemberResponseFactory
             // bzw. als deren eingerückte Kinder dargestellt werden.
             'payerType' => $member->payerType->value,
             'payerMemberId' => $member->payerMemberId,
+        ];
+    }
+
+    /**
+     * @return array{entries: list<array{id: string, kind: string, action: ?string, occurredAt: string, actorType: string, actorDisplayName: ?string, changes: list<array{field: string, oldValue: ?string, newValue: ?string}>}>}
+     */
+    public function history(MemberHistoryResponse $history): array
+    {
+        return [
+            'entries' => array_map(static fn (MemberHistoryEntryResponse $entry): array => [
+                'id' => $entry->id,
+                'kind' => $entry->kind->value,
+                'action' => $entry->action?->value,
+                'occurredAt' => $entry->occurredAt->format(\DateTimeInterface::ATOM),
+                'actorType' => $entry->actorType->value,
+                'actorDisplayName' => $entry->actorDisplayName,
+                'changes' => array_map(static fn (MemberFieldChange $change): array => [
+                    'field' => $change->field,
+                    'oldValue' => $change->oldValue,
+                    'newValue' => $change->newValue,
+                ], $entry->fieldChanges),
+            ], $history->entries),
         ];
     }
 

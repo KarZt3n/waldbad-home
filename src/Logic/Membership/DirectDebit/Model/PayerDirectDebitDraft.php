@@ -16,7 +16,9 @@ use App\Logic\Membership\Member\Model\Member;
  * Lastschrift-Historie (Export über die App oder Sage-Übernahme), nämlich `$collectedRecord`. `$kind`: welche Art von Positionen
  * dieser Entwurf abbucht (Beiträge, Arbeitseinsatz-Pauschale oder Einmalgebühren). `$inactive`: alle
  * Mitglieder des Zahlers sind zum Abrechnungszeitpunkt (bei Beiträgen: Beginn des Beitragsjahres)
- * ausgetreten — es ist nichts abzubuchen, weil niemand mehr Mitglied ist.
+ * ausgetreten — es ist nichts abzubuchen, weil niemand mehr Mitglied ist. `$mandateLapsesOn`: an
+ * diesem Tag verfällt das Mandat, wenn bis dahin nicht darauf eingezogen wird (36 Monate nach der
+ * letzten Lastschrift); `null`, wenn es in der Historie noch nicht genutzt wurde.
  */
 readonly class PayerDirectDebitDraft
 {
@@ -43,6 +45,7 @@ readonly class PayerDirectDebitDraft
         public DirectDebitPositionKind $kind = DirectDebitPositionKind::Contribution,
         public ?DirectDebitRecord $collectedRecord = null,
         public bool $inactive = false,
+        public ?\DateTimeImmutable $mandateLapsesOn = null,
     ) {
     }
 

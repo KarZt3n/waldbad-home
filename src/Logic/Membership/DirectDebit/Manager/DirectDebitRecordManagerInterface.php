@@ -28,4 +28,12 @@ interface DirectDebitRecordManagerInterface
 
     /** Schreibt die Historie eines Zahlers auf ein anderes Mitglied um (Zahler-Übertragung, siehe `PayerTransfer`). */
     public function reassignPayer(string $fromPayerMemberId, string $toPayerMemberId): void;
+
+    /**
+     * Entfernt Einträge samt der über sie als eingezogen vermerkten Einmalgebühren — nur für das
+     * Zurücksetzen auf dem Entwicklungssystem (siehe `ResetDirectDebitExportsUseCase`).
+     *
+     * @param list<string> $recordIds
+     */
+    public function deleteAll(array $recordIds): void;
 }

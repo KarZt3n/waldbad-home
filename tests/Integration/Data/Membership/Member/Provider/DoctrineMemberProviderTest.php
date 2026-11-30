@@ -5,6 +5,7 @@ namespace App\Tests\Integration\Data\Membership\Member\Provider;
 use App\Data\Membership\Member\Entity\MemberContributionChargeEntity;
 use App\Data\Membership\Member\Entity\MemberEntity;
 use App\Data\Membership\Member\Entity\MemberRemarkEntity;
+use App\Data\Membership\Member\History\Mapper\MemberChangeMapper;
 use App\Data\Membership\Member\Mapper\MemberMapper;
 use App\Data\Membership\Member\Processor\DoctrineMemberProcessor;
 use App\Data\Membership\Member\Provider\DoctrineMemberProvider;
@@ -59,7 +60,7 @@ final class DoctrineMemberProviderTest extends TestCase
 
     public function testSearchLoadsRemarksAndChargesWithAConstantNumberOfQueries(): void
     {
-        $processor = new DoctrineMemberProcessor($this->entityManager, new MemberMapper(), new SystemClock());
+        $processor = new DoctrineMemberProcessor($this->entityManager, new MemberMapper(), new SystemClock(), new MemberChangeMapper());
         for ($index = 1; $index <= 20; ++$index) {
             $processor->save($this->member($index));
         }

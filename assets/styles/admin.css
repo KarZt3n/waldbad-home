@@ -827,6 +827,28 @@ button.member-link-badge.is-linked:hover { border-color: var(--forest-800); back
 .member-remarks { display: grid; gap: .75rem; margin: 0; padding: 0; list-style: none; }
 .member-remarks li { padding: .75rem 1rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--sand-50); }
 .member-remarks li p { margin: .35rem 0 0; }
+.member-history-toolbar { display: flex; justify-content: flex-end; margin-bottom: .5rem; }
+.member-history-entry > summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 .25rem; cursor: pointer; list-style: none; }
+.member-history-entry > summary::-webkit-details-marker { display: none; }
+.member-history-entry > summary::before { content: '▸'; width: 1rem; color: var(--muted); transition: transform .15s ease; }
+.member-history-entry[open] > summary::before { transform: rotate(90deg); }
+.member-history-heading { padding-left: 1.25rem; }
+.member-history-count { margin-left: auto; color: var(--muted); font-size: .85rem; }
+.member-history-entry .member-history-changes { margin-left: 1.25rem; }
+/* Feste Spaltenbreiten statt Inhaltsbreite: Jeder Eintrag hat ein eigenes Raster, nur so stehen
+   Feld | alt | → | neu über alle Einträge hinweg bündig. 13rem fasst die längste Bezeichnung
+   („Nächste Buchung (Monat)“); längere brechen um. */
+.member-history-changes { display: grid; grid-template-columns: 13rem minmax(0, 1fr) 1rem minmax(0, 1fr); gap: .35rem 1.25rem; align-items: baseline; margin: .6rem 0 0; padding: 0; list-style: none; }
+.member-history-changes li { display: contents; }
+.member-history-changes li > span { overflow-wrap: anywhere; }
+.member-history-field { color: var(--muted); }
+.member-history-old { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
+.member-history-arrow { color: var(--muted); text-align: center; }
+.member-history-new { font-weight: 600; }
+@media (max-width: 40rem) {
+    .member-history-changes { grid-template-columns: minmax(0, 1fr) 1rem minmax(0, 1fr); }
+    .member-history-field { grid-column: 1 / -1; margin-top: .35rem; }
+}
 
 /* Overlay-interne Reiter (Stammdaten/Kontaktdaten/Vereinsdaten/Beitragsdaten/Bemerkungen) — nutzt
    dieselbe visuelle Sprache wie `.sub-tab`, aber ohne die seitenweite Breiten-/Zentrierungsregel. */
@@ -1004,4 +1026,6 @@ button.member-link-badge.is-linked:hover { border-color: var(--forest-800); back
 .sauna-duty-point.is-required.is-missing, .sauna-duty-legend-item.is-required.is-missing { border-color: var(--danger); background: #fbeaea; }
 .sauna-duty-point.is-required.is-missing .sauna-duty-state { color: var(--danger); }
 .sauna-duty-point.is-required.is-staffed, .sauna-duty-legend-item.is-required.is-staffed { border-color: var(--forest-700); background: #e3f2e8; }
-.sauna-duty-point.is-required.is-staffed .sauna-duty-state { color: var(--forest-700); }
+.sauna-duty-point.is-required.is-staffed .sauna-duty-state { color: var(--forest-700); }/* Nur auf dem ddev-Testsystem sichtbar (siehe `resetDirectDebitExports`): gestrichelt als Testwerkzeug erkennbar. */
+.direct-debit-reset { border-style: dashed; }
+.confirm-dialog-actions .direct-debit-reset { margin-right: auto; }

@@ -34,10 +34,9 @@ readonly class MemberOnboardingOrchestrator
     }
 
     /**
-     * @param bool $chargeOneTimeFees Bei der Übernahme historischer Bestandsmitglieder (Import)
-     *                                auf false setzen, damit keine Beitrittsgebühr für längst
-     *                                bestehende Mitgliedschaften berechnet wird — sie gilt nur für
-     *                                tatsächlich neue Mitgliedschaften.
+     * @param bool $newMembership Bei der Übernahme historischer Bestandsmitglieder (Import) auf
+     *                                false setzen: Beitrittsgebühr und automatisches erstes
+     *                                SEPA-Mandat gelten nur für tatsächlich neue Mitgliedschaften.
      * @param ?array<string, true> $knownMemberNumbers Beim Massenimport treten Mitgliedsnummern
      *                                als eigene Zeile *und* als Hauptmitglied einer anderen Zeile
      *                                auf; welche Zeile zuerst physisch angelegt wird, ist reine
@@ -48,7 +47,7 @@ readonly class MemberOnboardingOrchestrator
      *                                Mitgliedsantrags) gilt weiterhin die strenge Prüfung gegen die
      *                                Datenbank.
      */
-    public function createFromRequest(CreateMemberRequest $request, bool $chargeOneTimeFees = true, ?array $knownMemberNumbers = null): Member
+    public function createFromRequest(CreateMemberRequest $request, bool $newMembership = true, ?array $knownMemberNumbers = null): Member
     {
         $memberNumber = $request->memberNumber ?? $this->numberGenerator->next();
         $primaryMemberNumber = $request->primaryMemberNumber ?? $memberNumber;
@@ -72,27 +71,27 @@ readonly class MemberOnboardingOrchestrator
                 )))->id;
         }
 
-        // Ein neues Mitglied hat noch kein SEPA-Mandat — es wird erst über „Mandat erzeugen“
-        // angelegt (siehe `CreateMemberMandateUseCase`), außer die Importdatei bringt eines mit.
-        $mandateReference = $request->mandateReference;
-
         $member = $this->factory->createFromRequest(
             request: $request,
             id: $this->identifierGenerator->generate(),
             memberNumber: $memberNumber,
             primaryMemberNumber: $primaryMemberNumber,
-            mandateReference: $mandateReference,
+            mandateReference: $request->mandateReference,
             payerMemberId: $payerMemberId,
             nextBookingMonth: $request->nextBookingMonth,
             nextBookingYear: $request->nextBookingYear,
         );
+        // Neue SEPA-Selbstzahler bekommen gleich ihr erstes Mandat; ein mitgegebenes bleibt.
+        if ($newMembership && $member->needsFirstMandate()) {
+            $member = $member->withFirstMandate();
+        }
 
         $household = $this->members->findByPrimaryMemberNumber($primaryMemberNumber);
         $calculatedAt = $this->clock->now();
         $outcome = $this->calculator->calculate($member, $household, $calculatedAt);
         $member = $member->withContribution($outcome->category, $outcome->amountCents, $outcome->workAssignmentSurchargeCents, (int) $calculatedAt->format('Y'));
 
-        if ($chargeOneTimeFees) {
+        if ($newMembership) {
             $now = $this->clock->now();
             foreach ($this->oneTimeCharges->resolveForNewMember($request->familyRole) as $rate) {
                 $member = $member->withOneTimeCharge(new ContributionCharge(

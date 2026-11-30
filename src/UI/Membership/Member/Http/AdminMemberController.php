@@ -6,6 +6,7 @@ use App\Logic\Membership\Member\Dto\ImportMembersRequest;
 use App\Logic\Membership\Member\Dto\ImportRowError;
 use App\Logic\Membership\Member\Dto\MemberRecalculationError;
 use App\Logic\Membership\Member\Dto\RestoreMembersRequest;
+use App\Logic\Membership\Member\History\Query\GetMemberHistoryQuery;
 use App\Logic\Membership\Member\Query\GetMemberHouseholdQuery;
 use App\Logic\Membership\Member\Query\GetMemberQuery;
 use App\Logic\Membership\Member\Query\ExportMembersQuery;
@@ -282,6 +283,14 @@ class AdminMemberController extends AbstractController
         $this->denyAccessUnlessGranted(Permission::MembersView->value);
 
         return new JsonResponse($this->responseFactory->household($query->execute($id)));
+    }
+
+    #[Route('/{id}/history', name: 'api_admin_member_history', methods: ['GET'], requirements: ['id' => '[0-9a-fA-F-]{36}'])]
+    public function history(string $id, GetMemberHistoryQuery $query): JsonResponse
+    {
+        $this->denyAccessUnlessGranted(Permission::MembersView->value);
+
+        return new JsonResponse($this->responseFactory->history($query->execute($id)));
     }
 
     #[Route('/{id}', name: 'api_admin_member_update', methods: ['PUT'], requirements: ['id' => '[0-9a-fA-F-]{36}'])]

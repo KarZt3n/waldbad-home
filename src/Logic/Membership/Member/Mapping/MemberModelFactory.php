@@ -124,6 +124,7 @@ readonly class MemberModelFactory
             contributionLiable: $request->contributionLiable,
             mandateValidFrom: $selfPayer ? $request->mandateValidFrom : null,
             mandateValidUntil: $selfPayer ? $request->mandateValidUntil : null,
+            contributionYear: $current->contributionYear,
         );
     }
 

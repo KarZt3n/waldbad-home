@@ -3,11 +3,13 @@
 namespace App\Tests\Integration\Data\Membership\Member\Processor;
 
 use App\Data\Membership\Member\Entity\MemberEntity;
+use App\Data\Membership\Member\History\Provider\DoctrineMemberChangeProvider;
 use App\Data\Membership\Member\Processor\DoctrineMemberProcessor;
 use App\Data\Membership\Member\Provider\DoctrineMemberProvider;
 use App\Logic\Common\Exception\ConcurrencyException;
 use App\Logic\Membership\ContributionRate\Model\ContributionCategory;
 use App\Logic\Membership\Member\Exception\MemberNotFoundException;
+use App\Logic\Membership\Member\History\Model\{MemberChange, MemberChangeAction, MemberChangeActor, MemberChangeActorType, MemberChangeKind, MemberFieldChange};
 use App\Logic\Membership\Member\Model\{FamilyRole, Member, MemberFunction, PayerType, PaymentDay, PaymentMethod, Salutation};
 use App\Logic\Membership\PaymentInterval;
 use Doctrine\ORM\EntityManagerInterface;
@@ -128,6 +130,70 @@ final class DoctrineMemberProcessorTest extends KernelTestCase
         $provider = $this->service(DoctrineMemberProvider::class);
         self::assertNull($provider->find($first->id)?->contributionAmountCents);
         self::assertSame(1000, $provider->find($staleSecond->id)?->contributionAmountCents);
+    }
+
+    public function testChangesAreStoredWithTheMemberAndReadNewestFirst(): void
+    {
+        $processor = $this->service(DoctrineMemberProcessor::class);
+        $member = $processor->save(
+            $this->member('11111111-1111-4111-8111-111111111111', 'M-0001'),
+            $this->change('change-1', '11111111-1111-4111-8111-111111111111', MemberChangeKind::Created, '2026-11-30 12:00:00.000001', []),
+        );
+        $processor->save(
+            $member->withContribution(ContributionCategory::IndividualSenior, 5000, null, 2026),
+            $this->change('change-2', $member->id, MemberChangeKind::Updated, '2026-11-30 12:00:00.000002', [new MemberFieldChange('contributionAmountCents', null, '5000')]),
+        );
+        $this->entityManager->clear();
+
+        $changes = $this->service(DoctrineMemberChangeProvider::class)->findByMemberId($member->id);
+
+        self::assertSame(['change-2', 'change-1'], array_map(static fn (MemberChange $change): string => $change->id, $changes), 'Gleiche Sekunde: die Mikrosekunden entscheiden.');
+        self::assertSame(MemberChangeKind::Updated, $changes[0]->kind);
+        self::assertSame('Kassenwart', $changes[0]->actor->displayName);
+        self::assertSame(MemberChangeAction::RecalculateContribution, $changes[0]->action);
+        self::assertEquals([new MemberFieldChange('contributionAmountCents', null, '5000')], $changes[0]->fieldChanges);
+        self::assertSame([], $this->service(DoctrineMemberChangeProvider::class)->findByMemberId('22222222-2222-4222-8222-222222222222'));
+    }
+
+    public function testFailedSaveAllStoresNoChange(): void
+    {
+        $processor = $this->service(DoctrineMemberProcessor::class);
+        $first = $processor->save($this->member('11111111-1111-4111-8111-111111111111', 'M-0001'));
+        $staleSecond = $processor->save($this->member('22222222-2222-4222-8222-222222222222', 'M-0002'));
+        $processor->save($staleSecond->withContribution(ContributionCategory::IndividualSenior, 1000, null, 2026));
+
+        try {
+            $processor->saveAll(
+                [$first->withContribution(ContributionCategory::IndividualSenior, 5000, null, 2026), $staleSecond],
+                [$this->change('change-1', $first->id, MemberChangeKind::Updated, '2026-11-30 12:00:00', [new MemberFieldChange('contributionAmountCents', null, '5000')])],
+            );
+            self::fail('Ein zwischenzeitlich geändertes Mitglied muss den Sammel-Speichervorgang abbrechen.');
+        } catch (ConcurrencyException) {
+        }
+        $this->entityManager->clear();
+
+        self::assertSame([], $this->service(DoctrineMemberChangeProvider::class)->findByMemberId($first->id));
+    }
+
+    public function testDeleteStoresTheDeletion(): void
+    {
+        $processor = $this->service(DoctrineMemberProcessor::class);
+        $member = $processor->save($this->member('11111111-1111-4111-8111-111111111111', 'M-0001'));
+
+        $processor->delete($member->id, $this->change('change-1', $member->id, MemberChangeKind::Deleted, '2026-11-30 12:00:00', []));
+        $this->entityManager->clear();
+
+        $changes = $this->service(DoctrineMemberChangeProvider::class)->findByMemberId($member->id);
+        self::assertCount(1, $changes);
+        self::assertSame(MemberChangeKind::Deleted, $changes[0]->kind);
+    }
+
+    /**
+     * @param list<MemberFieldChange> $fieldChanges
+     */
+    private function change(string $id, string $memberId, MemberChangeKind $kind, string $occurredAt, array $fieldChanges): MemberChange
+    {
+        return new MemberChange($id, $memberId, $kind, new MemberChangeActor(MemberChangeActorType::User, 'Kassenwart'), MemberChangeAction::RecalculateContribution, new \DateTimeImmutable($occurredAt), $fieldChanges);
     }
 
     /**

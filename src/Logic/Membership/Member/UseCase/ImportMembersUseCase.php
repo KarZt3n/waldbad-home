@@ -69,7 +69,7 @@ readonly class ImportMembersUseCase
     {
         $existing = $row->memberNumber === null ? null : $this->manager->findByMemberNumber($row->memberNumber);
         if ($existing === null) {
-            $this->orchestrator->createFromRequest($row, chargeOneTimeFees: false, knownMemberNumbers: $knownMemberNumbers);
+            $this->orchestrator->createFromRequest($row, newMembership: false, knownMemberNumbers: $knownMemberNumbers);
 
             return 'created';
         }

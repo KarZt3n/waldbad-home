@@ -9,7 +9,10 @@ use App\Data\Membership\DirectDebit\Entity\DirectDebitCollectedChargeEntity;
 use App\Data\Membership\DirectDebit\Entity\DirectDebitRecordEntity;
 use Doctrine\ORM\EntityManagerInterface;
 
-/** Historie-Einträge werden nur angelegt, nie inhaltlich geändert — nur bei einer Zahler-Übertragung umgeschrieben. */
+/**
+ * Historie-Einträge werden nur angelegt, nie inhaltlich geändert — nur bei einer Zahler-Übertragung
+ * umgeschrieben und auf dem Entwicklungssystem wieder entfernt.
+ */
 readonly class DoctrineDirectDebitRecordProcessor implements DirectDebitRecordProcessorInterface
 {
     public function __construct(
@@ -46,4 +49,22 @@ readonly class DoctrineDirectDebitRecordProcessor implements DirectDebitRecordPr
             ->execute();
     }
 
+    public function deleteAll(array $recordIds): void
+    {
+        if ($recordIds === []) {
+            return;
+        }
+        $this->entityManager->createQueryBuilder()
+            ->delete(DirectDebitCollectedChargeEntity::class, 'charge')
+            ->where('charge.recordId IN (:ids)')
+            ->setParameter('ids', $recordIds)
+            ->getQuery()
+            ->execute();
+        $this->entityManager->createQueryBuilder()
+            ->delete(DirectDebitRecordEntity::class, 'record')
+            ->where('record.id IN (:ids)')
+            ->setParameter('ids', $recordIds)
+            ->getQuery()
+            ->execute();
+    }
 }

@@ -37,6 +37,7 @@ readonly class PayerDirectDebitPreviewResponse
         public bool $joiningYearDebit,
         public ?DirectDebitRecordResponse $lastDebit,
         public string $kind,
+        public ?string $mandateLapsesOn = null,
     ) {
     }
 
@@ -53,6 +54,7 @@ readonly class PayerDirectDebitPreviewResponse
             bankName: $payer->bankName,
             mandateReference: $payer->mandateReference,
             mandateSignedOn: $draft->mandateSignedOn->format('Y-m-d'),
+            mandateLapsesOn: $draft->mandateLapsesOn?->format('Y-m-d'),
             paymentInterval: $payer->paymentInterval->value,
             creditor: DirectDebitCreditorResponse::fromCreditor($draft->creditor),
             positions: array_map(DirectDebitPositionResponse::fromPosition(...), $draft->positions),

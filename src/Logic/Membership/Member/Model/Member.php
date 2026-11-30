@@ -393,6 +393,50 @@ readonly class Member
     }
 
     /**
+     * Ob für dieses Mitglied ein erstes SEPA-Mandat erzeugt werden kann: Selbstzahler mit Zahlart
+     * SEPA-Lastschrift und hinterlegter IBAN, für den noch keines hinterlegt ist.
+     */
+    public function needsFirstMandate(): bool
+    {
+        return $this->firstMandateObstacle() === null;
+    }
+
+    /**
+     * Erstes SEPA-Mandat: Referenz „WV-<Mitgliedsnummer>-00001“ — angelehnt an den bisherigen
+     * Sage-Bestand, dessen Mandate unverändert bleiben. Mandatsdatum ist das Eintrittsdatum (beim
+     * Mitgliedsantrag die Annahme des Antrags, mit dem die SEPA-Ermächtigung erteilt wurde), sofern
+     * nicht schon ein „Gültig von“ eingetragen ist.
+     */
+    public function withFirstMandate(): self
+    {
+        $obstacle = $this->firstMandateObstacle();
+        if ($obstacle !== null) {
+            throw new BusinessRuleViolationException($obstacle);
+        }
+
+        return $this->withMandate(
+            sprintf('WV-%s-%05d', $this->memberNumber, 1),
+            $this->mandateValidFrom ?? $this->joinedAt,
+            $this->mandateValidUntil,
+        );
+    }
+
+    private function firstMandateObstacle(): ?string
+    {
+        if ($this->payerType !== PayerType::SelfPayer || $this->paymentMethod !== PaymentMethod::SepaDirectDebit) {
+            return 'Ein SEPA-Mandat gibt es nur für Selbstzahler mit Zahlart SEPA-Lastschrift.';
+        }
+        if ($this->mandateReference !== null && trim($this->mandateReference) !== '') {
+            return 'Für dieses Mitglied ist bereits ein SEPA-Mandat hinterlegt.';
+        }
+        if ($this->iban === null || trim($this->iban) === '') {
+            return 'Für ein SEPA-Mandat muss eine IBAN hinterlegt sein.';
+        }
+
+        return null;
+    }
+
+    /**
      * Für den nachträglichen Übernahme der Sage-GS-Mandatsdaten (Mandatsreferenz sowie
      * Gültigkeit von/bis) auf bereits importierte Mitglieder, ohne die übrigen Felder anzufassen.
      */

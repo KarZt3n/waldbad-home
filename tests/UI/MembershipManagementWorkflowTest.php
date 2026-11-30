@@ -120,6 +120,7 @@ final class MembershipManagementWorkflowTest extends WebTestCase
         $update['memberNumber'] = $memberNumber;
         $update['primaryMemberNumber'] = $member['primaryMemberNumber'];
         $update['mandateReference'] = $member['mandateReference'];
+        $update['mandateValidFrom'] = $member['mandateValidFrom'];
         $update['nextBookingMonth'] = $member['nextBookingMonth'];
         $update['nextBookingYear'] = $member['nextBookingYear'];
         $update['version'] = $member['version'];
@@ -141,6 +142,21 @@ final class MembershipManagementWorkflowTest extends WebTestCase
         $this->client->request('POST', '/api/admin/v1/members/'.$memberId.'/recalculate-contribution', server: ['HTTP_X_CSRF_TOKEN' => $csrfToken]);
         self::assertResponseIsSuccessful();
         self::assertSame('individual_senior', $this->responseData()['contributionCategory']);
+
+        $this->client->request('GET', '/api/admin/v1/members/'.$memberId.'/history', server: ['HTTP_X_CSRF_TOKEN' => $csrfToken]);
+        self::assertResponseIsSuccessful();
+        $entries = $this->arrayList($this->responseData(), 'entries');
+        $edit = $entries[0];
+        self::assertIsArray($edit);
+        self::assertSame('updated', $edit['kind']);
+        self::assertSame('user', $edit['actorType']);
+        self::assertSame('Membership Admin', $edit['actorDisplayName']);
+        self::assertSame('update_member', $edit['action']);
+        self::assertSame([['field' => 'city', 'oldValue' => 'Borkheide', 'newValue' => 'Brück']], $edit['changes'], 'Bemerkung und Neuberechnung mit unverändertem Ergebnis erzeugen keinen Eintrag.');
+        $oldest = $entries[count($entries) - 1];
+        self::assertIsArray($oldest);
+        self::assertSame('created', $oldest['kind']);
+        self::assertSame('create_member', $oldest['action']);
     }
 
     public function testMemberCannotBeDeletedWhileAnotherMemberPaysThroughItButCanAfterwards(): void
@@ -1088,6 +1104,15 @@ final class MembershipManagementWorkflowTest extends WebTestCase
         self::assertSame($childId, $this->responseData()['payerMemberId']);
         self::assertSame($childNumber, $this->responseData()['primaryMemberNumber']);
 
+        // Auch die mitgeänderten Familienmitglieder tragen die auslösende Funktion.
+        foreach ([$headId, $childId, $siblingId] as $affectedId) {
+            $this->client->request('GET', '/api/admin/v1/members/'.$affectedId.'/history', server: $headers);
+            $latest = $this->arrayList($this->responseData(), 'entries')[0];
+            self::assertIsArray($latest);
+            self::assertSame('transfer_payer', $latest['action']);
+            self::assertSame('Membership Admin', $latest['actorDisplayName']);
+        }
+
         $directDebitRecord = $entityManager->find(DirectDebitRecordEntity::class, 'dd-1');
         self::assertNotNull($directDebitRecord);
         self::assertSame($childId, $directDebitRecord->getPayerMemberId());
@@ -1190,19 +1215,17 @@ final class MembershipManagementWorkflowTest extends WebTestCase
         $memberId = $this->string($this->responseData(), 'id');
         $memberNumber = $this->string($this->responseData(), 'memberNumber');
         $nextBookingYear = $this->int($this->responseData(), 'nextBookingYear');
-        // Ein neues Mitglied hat noch kein SEPA-Mandat.
-        self::assertNull($this->responseData()['mandateReference']);
-
-        // Ohne Gläubigerdaten und ohne Mandat zeigt die Vorschau beide Hinderungsgründe.
-        $this->client->request('GET', '/api/admin/v1/members/'.$memberId.'/direct-debit-preview', server: $headers);
-        self::assertResponseIsSuccessful();
-        self::assertCount(2, $this->arrayList($this->responseData(), 'blockers'));
-
-        // „Mandat erzeugen“: Referenz = Mitgliedsnummer, Datum = Eintrittsdatum; nur einmal möglich.
-        $this->client->request('POST', '/api/admin/v1/members/'.$memberId.'/mandate', server: $headers);
-        self::assertResponseIsSuccessful();
+        // Ein neuer SEPA-Selbstzahler bekommt sein erstes Mandat gleich bei der Anlage:
+        // Referenz aus der Mitgliedsnummer, Datum = Eintrittsdatum.
         self::assertSame('WV-'.$memberNumber.'-00001', $this->responseData()['mandateReference']);
         self::assertSame((new \DateTimeImmutable())->format('Y-m-d'), $this->responseData()['mandateValidFrom']);
+
+        // Ohne Gläubigerdaten bleibt nur dieser Hinderungsgrund.
+        $this->client->request('GET', '/api/admin/v1/members/'.$memberId.'/direct-debit-preview', server: $headers);
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $this->arrayList($this->responseData(), 'blockers'));
+
+        // „Mandat erzeugen“ ist danach nicht mehr möglich.
         $this->client->request('POST', '/api/admin/v1/members/'.$memberId.'/mandate', server: $headers);
         self::assertResponseStatusCodeSame(422);
 
@@ -1304,6 +1327,33 @@ final class MembershipManagementWorkflowTest extends WebTestCase
             'positionIds' => $positionIds,
         ], $headers);
         self::assertResponseStatusCodeSame(422);
+
+        // Zurücksetzen gibt es nur auf dem ddev-Testsystem.
+        self::assertFalse($preview['resetAvailable']);
+        $this->client->request('DELETE', '/api/admin/v1/members/'.$memberId.'/direct-debit-records', server: $headers);
+        self::assertResponseStatusCodeSame(404);
+
+        $_SERVER['IS_DDEV_PROJECT'] = 'true';
+        try {
+            $this->client->request('GET', '/api/admin/v1/members/'.$memberId.'/direct-debit-preview', server: $headers);
+            self::assertTrue($this->responseData()['resetAvailable']);
+            $this->client->request('DELETE', '/api/admin/v1/members/'.$memberId.'/direct-debit-records', server: $headers);
+            self::assertResponseIsSuccessful();
+            $result = $this->responseData();
+            self::assertSame(3, $result['removedExports']);
+            self::assertSame(0, $result['resetPayers'], 'Eintrittsjahr-Lastschrift: die nächste Buchung bleibt.');
+        } finally {
+            unset($_SERVER['IS_DDEV_PROJECT']);
+        }
+
+        $this->client->request('GET', '/api/admin/v1/members/'.$memberId.'/direct-debit-preview', server: $headers);
+        $reset = $this->responseData();
+        self::assertNull($reset['lastDebit']);
+        self::assertSame('FRST', $reset['defaultSequenceType']);
+        $this->client->request('GET', '/api/admin/v1/members/'.$memberId.'/direct-debit-preview?kind=one_time_charge', server: $headers);
+        self::assertCount(1, $this->arrayList($this->responseData(), 'positions'), 'Die Beitrittsgebühr ist wieder offen.');
+        $this->client->request('GET', '/api/admin/v1/members/'.$memberId, server: $headers);
+        self::assertSame($nextBookingYear, $this->responseData()['nextBookingYear']);
     }
 
     /**
@@ -1323,10 +1373,18 @@ final class MembershipManagementWorkflowTest extends WebTestCase
         $joinedAt = (new \DateTimeImmutable())->format('Y-m-d');
         $this->client->jsonRequest('POST', '/api/admin/v1/members', array_replace($this->validMember(), ['joinedAt' => $joinedAt]), $headers);
         $withMandateId = $this->string($this->responseData(), 'id');
-        $this->client->request('POST', '/api/admin/v1/members/'.$withMandateId.'/mandate', server: $headers);
-        self::assertResponseIsSuccessful();
+        self::assertNotNull($this->responseData()['mandateReference']);
         $this->client->jsonRequest('POST', '/api/admin/v1/members', array_replace($this->validMember(), ['lastName' => 'Ohnemandat', 'joinedAt' => $joinedAt]), $headers);
-        $withoutMandateId = $this->string($this->responseData(), 'id');
+        $created = $this->responseData();
+        $withoutMandateId = $this->string($created, 'id');
+        // Das automatisch erzeugte Mandat wieder entfernen, z. B. weil die Ermächtigung fehlt.
+        $this->client->jsonRequest('PUT', '/api/admin/v1/members/'.$withoutMandateId, array_replace($this->validMember(), [
+            'lastName' => 'Ohnemandat', 'joinedAt' => $joinedAt, 'memberNumber' => $created['memberNumber'], 'primaryMemberNumber' => $created['primaryMemberNumber'],
+            'nextBookingMonth' => $created['nextBookingMonth'], 'nextBookingYear' => $created['nextBookingYear'], 'version' => $created['version'],
+            'mandateReference' => null, 'mandateValidFrom' => null,
+        ]), $headers);
+        self::assertResponseIsSuccessful();
+        self::assertNull($this->responseData()['mandateReference']);
 
         $this->client->request('GET', '/api/admin/v1/direct-debits', server: $headers);
         self::assertResponseIsSuccessful();
