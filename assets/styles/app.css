@@ -95,7 +95,9 @@ a { color: var(--forest-700); }
     filter: drop-shadow(0 .2rem .45rem rgb(0 0 0 / 18%));
 }
 
-.brand strong, .brand small { display: block; }
+/* Beim Zoomen soll der Schriftzug nicht umbrechen; stattdessen bricht die Navigation daneben um. */
+.brand { flex: 0 0 auto; }
+.brand strong, .brand small { display: block; white-space: nowrap; }
 .brand small { margin-top: .1rem; color: var(--lime-400); }
 
 .nav-toggle {

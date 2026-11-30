@@ -1521,7 +1521,45 @@ const renderPages = async (creating = null) => {
             .forEach((node) => node.classList.remove('drop-before', 'drop-after', 'drop-into'));
         dropTarget = null;
     };
+    // Automatisches Scrollen beim Ziehen: Nähert sich der Zeiger dem oberen/unteren Rand des
+    // Seitenbaums (oder geht darüber hinaus), scrollt erst der Baum und, wenn der am Ende ist, die
+    // Seite — umso schneller, je näher am bzw. weiter über dem Rand.
+    const AUTO_SCROLL_EDGE = 48;
+    const AUTO_SCROLL_MAX_SPEED = 18;
+    let autoScrollPointer = null;
+    let autoScrollFrame = null;
+    const autoScrollSpeed = (clientY) => {
+        const rect = panel.getBoundingClientRect();
+        const top = Math.max(rect.top, 0);
+        const bottom = Math.min(rect.bottom, window.innerHeight);
+        const distance = clientY < top + AUTO_SCROLL_EDGE
+            ? clientY - (top + AUTO_SCROLL_EDGE)
+            : clientY > bottom - AUTO_SCROLL_EDGE ? clientY - (bottom - AUTO_SCROLL_EDGE) : 0;
+
+        return Math.max(-AUTO_SCROLL_MAX_SPEED, Math.min(AUTO_SCROLL_MAX_SPEED, Math.round(distance / 3)));
+    };
+    const autoScrollStep = () => {
+        autoScrollFrame = null;
+        if (draggedPageId === null || autoScrollPointer === null) return;
+        const speed = autoScrollSpeed(autoScrollPointer.y);
+        if (speed === 0) return;
+        const panelBefore = panel.scrollTop;
+        panel.scrollTop += speed;
+        if (panel.scrollTop === panelBefore) window.scrollBy(0, speed);
+        updateDropTarget(autoScrollPointer.x, autoScrollPointer.y);
+        autoScrollFrame = requestAnimationFrame(autoScrollStep);
+    };
+    const updateAutoScroll = (clientX, clientY) => {
+        autoScrollPointer = {x: clientX, y: clientY};
+        if (autoScrollFrame === null && autoScrollSpeed(clientY) !== 0) autoScrollFrame = requestAnimationFrame(autoScrollStep);
+    };
+    const stopAutoScroll = () => {
+        autoScrollPointer = null;
+        if (autoScrollFrame !== null) cancelAnimationFrame(autoScrollFrame);
+        autoScrollFrame = null;
+    };
     const clearDragState = () => {
+        stopAutoScroll();
         draggedPageId = null;
         disabledPageIds = new Set();
         panel.classList.remove('is-page-dragging');
@@ -1618,6 +1656,7 @@ const renderPages = async (creating = null) => {
             }
             event.preventDefault();
             updateDropTarget(event.clientX, event.clientY);
+            updateAutoScroll(event.clientX, event.clientY);
         });
         button.addEventListener('pointerup', async (event) => {
             if (event.pointerId !== pointer?.id) return;
