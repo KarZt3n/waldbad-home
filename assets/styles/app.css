@@ -209,6 +209,7 @@ a { color: var(--forest-700); }
 /* „Meine Mitgliedschaft"-Icon ganz rechts in der Kopfzeile (siehe `buildMemberAccessNav`) mit
    Pulldown, optisch an .submenu angelehnt. */
 .member-access-nav { position: relative; flex: 0 0 auto; }
+.member-access-nav[hidden] { display: none; }
 .member-access-toggle {
     display: flex;
     align-items: center;

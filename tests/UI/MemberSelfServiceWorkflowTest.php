@@ -17,6 +17,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\Mime\Email;
 
 /**
  * End-to-End-Abdeckung für „Meine Mitgliedschaft" (`PublicMemberAccessController`,
@@ -79,6 +80,35 @@ final class MemberSelfServiceWorkflowTest extends WebTestCase
                 pendingValidFrom: null,
             ));
         }
+    }
+
+    /** Zugangsmails verlinken auf die Seite mit der Erweiterung „Meine Mitgliedschaft“ unter ihrem Slug. */
+    public function testAccessMailLinksToPageWithMemberSelfServiceExtension(): void
+    {
+        $csrfToken = $this->loginAsSuperAdmin();
+        $this->createMember($csrfToken, 'erika@example.test');
+        $this->client->jsonRequest('POST', '/api/admin/v1/pages', [
+            'title' => 'Mein Zugang',
+            'slug' => 'mein-zugang',
+            'navigationLabel' => 'Mein Zugang',
+            'parentId' => null,
+            'blocks' => [['type' => 'extension', 'extensionKey' => 'member_self_service']],
+            'visible' => true,
+            'showInNavigation' => false,
+            'navigationPosition' => 0,
+            'seoTitle' => 'Mein Zugang',
+        ], server: ['HTTP_X_CSRF_TOKEN' => $csrfToken]);
+        self::assertResponseStatusCodeSame(201);
+        $pageId = $this->string($this->responseData(), 'id');
+        $this->client->jsonRequest('POST', '/api/admin/v1/pages/'.$pageId.'/publish', [], ['HTTP_X_CSRF_TOKEN' => $csrfToken]);
+        self::assertResponseIsSuccessful();
+
+        $this->client->jsonRequest('POST', '/api/public/v1/member-access/tokens', ['email' => 'erika@example.test', 'birthDate' => '1990-06-15']);
+        self::assertResponseStatusCodeSame(202);
+
+        $mail = self::getMailerMessage();
+        self::assertInstanceOf(Email::class, $mail);
+        self::assertStringContainsString('/seite/mein-zugang?token='.FixedSecureTokenGenerator::TOKEN, (string) $mail->getTextBody());
     }
 
     public function testFullFlowFromRequestingAccessToAnAdminSeeingTheMessage(): void

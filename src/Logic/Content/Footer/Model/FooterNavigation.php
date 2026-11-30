@@ -6,35 +6,36 @@ use App\Logic\Common\Exception\BusinessRuleViolationException;
 use App\Logic\Content\Page\Model\Page;
 
 /**
- * Seiten im Footer aller öffentlichen Seiten, in Anzeigereihenfolge. Der Link „Redaktion“ ist
- * keine CMS-Seite und steht immer fest am Ende (siehe `buildSiteFooter`).
+ * Seiten eines Seitenmenüs (Footer oder Benutzermenü unter dem Personensymbol, siehe `PageLinkMenu`),
+ * in Anzeigereihenfolge. Im Footer ist der Link „Redaktion“ keine CMS-Seite und steht immer fest am
+ * Ende (siehe `buildSiteFooter`).
  */
 readonly class FooterNavigation
 {
     public const int MAX_PAGES = 20;
-    /** Vorbelegung, solange der Footer noch nie gespeichert wurde – entspricht dem früher fest eingebauten Footer. */
-    private const array DEFAULT_PAGE_SLUGS = ['impressum', 'kontakt', 'gaestebuch', 'unterstuetzer'];
 
     /**
      * @param list<string> $pageIds
      */
-    public function __construct(public array $pageIds)
+    public function __construct(public PageLinkMenu $menu, public array $pageIds)
     {
         if (count($pageIds) > self::MAX_PAGES) {
-            throw new BusinessRuleViolationException(sprintf('Im Footer sind höchstens %d Seiten möglich.', self::MAX_PAGES));
+            throw new BusinessRuleViolationException(sprintf('Im %s sind höchstens %d Seiten möglich.', $menu->label(), self::MAX_PAGES));
         }
         if (count(array_unique($pageIds)) !== count($pageIds)) {
-            throw new BusinessRuleViolationException('Eine Seite ist mehrfach im Footer eingetragen.');
+            throw new BusinessRuleViolationException(sprintf('Eine Seite ist mehrfach im %s eingetragen.', $menu->label()));
         }
     }
 
     /**
+     * Vorbelegung eines noch nie gespeicherten Menüs (siehe `PageLinkMenu::defaultPageSlugs()`).
+     *
      * @param list<Page> $pages
      */
-    public static function defaults(array $pages): self
+    public static function defaults(PageLinkMenu $menu, array $pages): self
     {
         $pageIds = [];
-        foreach (self::DEFAULT_PAGE_SLUGS as $slug) {
+        foreach ($menu->defaultPageSlugs() ?? [] as $slug) {
             foreach ($pages as $page) {
                 if ($page->slug === $slug) {
                     $pageIds[] = $page->id;
@@ -43,7 +44,7 @@ readonly class FooterNavigation
             }
         }
 
-        return new self($pageIds);
+        return new self($menu, $pageIds);
     }
 
     /**

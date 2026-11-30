@@ -6,10 +6,11 @@ use App\Logic\Content\Footer\Dto\FooterNavigationResponse;
 use App\Logic\Content\Footer\Dto\FooterPageResponse;
 use App\Logic\Content\Footer\Manager\FooterNavigationManagerInterface;
 use App\Logic\Content\Footer\Model\FooterNavigation;
+use App\Logic\Content\Footer\Model\PageLinkMenu;
 use App\Logic\Content\Page\Manager\PageManagerInterface;
 use App\Logic\Content\Page\Model\Page;
 
-/** „Seiten“ → „Footer“ in der Verwaltung: aktuelle Footer-Seiten und alle Seiten zur Auswahl. */
+/** „Seiten“ → „Footer“ bzw. „Benutzermenü“ in der Verwaltung: aktuelle Seiten des Menüs und alle Seiten zur Auswahl. */
 readonly class GetFooterNavigationQuery
 {
     public function __construct(
@@ -18,7 +19,7 @@ readonly class GetFooterNavigationQuery
     ) {
     }
 
-    public function execute(): FooterNavigationResponse
+    public function execute(PageLinkMenu $menu): FooterNavigationResponse
     {
         $pages = $this->pageManager->all();
         usort($pages, static fn (Page $left, Page $right): int => strcasecmp($left->navigationLabel, $right->navigationLabel));
@@ -34,11 +35,13 @@ readonly class GetFooterNavigationQuery
             $page->slug,
             isset($onlineIds[$page->id]),
         );
-        $navigation = $this->manager->get() ?? FooterNavigation::defaults($pages);
+        $saved = $this->manager->get($menu);
+        $navigation = $saved ?? FooterNavigation::defaults($menu, $pages);
 
         return new FooterNavigationResponse(
             pages: array_map($toResponse, $navigation->pagesIn($pages)),
             available: array_map($toResponse, $pages),
+            configured: $saved !== null,
         );
     }
 }

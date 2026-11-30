@@ -20,7 +20,7 @@ readonly class DoctrineFooterNavigationProcessor implements FooterNavigationProc
 
     public function save(FooterNavigation $navigation): FooterNavigation
     {
-        $entity = $this->entityManager->find(FooterNavigationEntity::class, FooterNavigationEntity::ID);
+        $entity = $this->entityManager->find(FooterNavigationEntity::class, $navigation->menu->value);
         $now = $this->clock->now();
         if ($entity === null) {
             $entity = $this->mapper->createEntity($navigation, $now);

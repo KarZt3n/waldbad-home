@@ -5,6 +5,7 @@ namespace App\Tests\Unit\Logic\Content\Footer\Query;
 use App\Logic\Content\Footer\Dto\FooterLinkResponse;
 use App\Logic\Content\Footer\Manager\FooterNavigationManagerInterface;
 use App\Logic\Content\Footer\Model\FooterNavigation;
+use App\Logic\Content\Footer\Model\PageLinkMenu;
 use App\Logic\Content\Footer\Query\GetPublicFooterLinksQuery;
 use App\Logic\Content\Page\Manager\PageManagerInterface;
 use App\Tests\Unit\Logic\Content\Footer\FooterTestPages;
@@ -14,7 +15,8 @@ final class GetPublicFooterLinksQueryTest extends TestCase
 {
     public function testListsVisiblePublishedPagesInFooterOrder(): void
     {
-        $links = $this->query(new FooterNavigation(['p-hidden', 'p-supporters', 'p-imprint']))->execute();
+        $links = $this->query(new FooterNavigation(PageLinkMenu::Footer, ['p-hidden', 'p-supporters', 'p-imprint']))->execute(PageLinkMenu::Footer);
+        self::assertNotNull($links);
 
         self::assertSame(
             [['Unterstützer', 'unterstuetzer'], ['Impressum', 'impressum']],
@@ -24,9 +26,24 @@ final class GetPublicFooterLinksQueryTest extends TestCase
 
     public function testUsesFormerFooterUntilSavedOnce(): void
     {
-        $links = $this->query(null)->execute();
+        $links = $this->query(null)->execute(PageLinkMenu::Footer);
+        self::assertNotNull($links);
 
         self::assertSame(['impressum', 'unterstuetzer'], array_map(static fn (FooterLinkResponse $link): string => $link->slug, $links));
+    }
+
+    public function testMemberMenuHasNoLinksUntilSavedOnceSoTheFixedLinkStays(): void
+    {
+        self::assertNull($this->query(null)->execute(PageLinkMenu::MemberMenu));
+    }
+
+    public function testSavedMemberMenuListsItsPagesAndMayBeEmpty(): void
+    {
+        $links = $this->query(new FooterNavigation(PageLinkMenu::MemberMenu, ['p-imprint']))->execute(PageLinkMenu::MemberMenu);
+        self::assertNotNull($links);
+        self::assertSame(['impressum'], array_map(static fn (FooterLinkResponse $link): string => $link->slug, $links));
+
+        self::assertSame([], $this->query(new FooterNavigation(PageLinkMenu::MemberMenu, []))->execute(PageLinkMenu::MemberMenu));
     }
 
     private function query(?FooterNavigation $navigation): GetPublicFooterLinksQuery

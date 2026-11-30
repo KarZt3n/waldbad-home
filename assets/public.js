@@ -7,7 +7,7 @@ import './styles/app.css';
 import {app, buildPageTree, element, encodePageSlug, renderError, request} from './core.js';
 import {renderContentCard} from './content-rendering.js';
 import {
-    buildMemberAccessNav, buildSiteFooter, buildSiteHeader, buildSocialMediaBar, embeddedOrRequest, EMAIL_CONSENT_SLUG, MEMBER_ACCESS_SLUG, SAUNA_APPROVAL_SLUG,
+    buildMemberAccessNav, buildSiteFooter, buildSiteHeader, buildSocialMediaBar, embeddedOrRequest, EMAIL_CONSENT_PATH, MEMBER_ACCESS_PATH, SAUNA_APPROVAL_PATH,
     takeEmbeddedPage,
 } from './public/site-chrome.js';
 
@@ -41,18 +41,18 @@ const loadNavigationTree = () => {
  * Lädt alle Daten einer Seite und liefert eine Funktion, die sie anschließend ohne weitere Wartezeit
  * einsetzt. So bleibt beim Seitenwechsel die bisherige Seite stehen, bis die neue vollständig da ist.
  */
-const preparePublicPage = async (slug) => {
+const preparePublicPage = async (slug, url = new URL(window.location.href)) => {
     const navigationTree = await loadNavigationTree();
 
-    if (slug === MEMBER_ACCESS_SLUG) {
+    if (slug === MEMBER_ACCESS_PATH) {
         const {renderMemberSelfServicePage} = await import('./public/member-self-service.js');
         return () => renderMemberSelfServicePage(navigationTree);
     }
-    if (slug === EMAIL_CONSENT_SLUG) {
+    if (slug === EMAIL_CONSENT_PATH) {
         const {renderEmailConsentPage} = await import('./public/email-consent.js');
         return () => renderEmailConsentPage(navigationTree);
     }
-    if (slug === SAUNA_APPROVAL_SLUG) {
+    if (slug === SAUNA_APPROVAL_PATH) {
         const {renderSaunaApprovalPage} = await import('./public/sauna-approval.js');
         return () => renderSaunaApprovalPage(navigationTree);
     }
@@ -66,6 +66,9 @@ const preparePublicPage = async (slug) => {
         imageSizes: page.imageSizes ?? {},
         showEmbedErrors: false,
         isPreview: false,
+        // Die Seite entsteht vor dem Wechsel der Adresse; Erweiterungen lesen Parameter (z. B. den
+        // Zugangs-Token) deshalb von hier statt aus `window.location`.
+        url,
     };
     const article = renderContentCard(page, publicContext);
     if (slug === 'kontakt') article.append((await import('./public/contact.js')).renderContactForm());
@@ -98,9 +101,9 @@ const preparePublicPage = async (slug) => {
 const pageSlugFromUrl = (url) => {
     if (url.origin !== window.location.origin) return null;
     if (url.pathname === '/') return 'startseite';
-    if (url.pathname === '/' + MEMBER_ACCESS_SLUG) return MEMBER_ACCESS_SLUG;
-    if (url.pathname === '/' + EMAIL_CONSENT_SLUG) return EMAIL_CONSENT_SLUG;
-    if (url.pathname === '/' + SAUNA_APPROVAL_SLUG) return SAUNA_APPROVAL_SLUG;
+    if (url.pathname === MEMBER_ACCESS_PATH) return MEMBER_ACCESS_PATH;
+    if (url.pathname === EMAIL_CONSENT_PATH) return EMAIL_CONSENT_PATH;
+    if (url.pathname === SAUNA_APPROVAL_PATH) return SAUNA_APPROVAL_PATH;
     if (!url.pathname.startsWith('/seite/')) return null;
     try {
         return url.pathname.slice('/seite/'.length).split('/').map((segment) => decodeURIComponent(segment)).join('/') || null;
@@ -140,7 +143,7 @@ const navigateTo = async (url, {push, scrollY = null}) => {
     const navigation = ++latestNavigation;
     app.setAttribute('aria-busy', 'true');
     try {
-        const show = await preparePublicPage(slug);
+        const show = await preparePublicPage(slug, url);
         if (navigation !== latestNavigation) return;
         if (push) {
             history.replaceState({scrollY: window.scrollY}, '');

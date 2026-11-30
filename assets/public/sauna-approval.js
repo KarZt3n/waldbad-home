@@ -3,7 +3,7 @@
 // erst der Klick auf den Button, nicht schon das Öffnen der Seite (Link-Vorschau im E-Mail-Programm).
 
 import {app, element, formatDateDE, formatEuro, formMessage, request} from '../core.js';
-import {buildSiteFooter, buildSiteHeader, buildSocialMediaBar, SAUNA_APPROVAL_SLUG} from './site-chrome.js';
+import {buildSiteFooter, buildSiteHeader, buildSocialMediaBar, SAUNA_APPROVAL_PATH} from './site-chrome.js';
 
 const STATUS_LABELS = {open: 'offen', accepted: 'bereits angenommen', rejected: 'abgelehnt', cancelled: 'storniert'};
 
@@ -32,7 +32,7 @@ const dutyChoice = (value, label, hint) => element('label', {className: 'check-f
 const modeLink = (token, reject) => element('a', {
     className: 'text-button sauna-approval-switch',
     text: reject ? 'Stattdessen ablehnen' : 'Stattdessen annehmen',
-    attributes: {href: `/${SAUNA_APPROVAL_SLUG}?${new URLSearchParams({token, ...(reject ? {aktion: 'ablehnen'} : {})})}`},
+    attributes: {href: `${SAUNA_APPROVAL_PATH}?${new URLSearchParams({token, ...(reject ? {aktion: 'ablehnen'} : {})})}`},
 });
 
 // `reject`: Link „Ablehnen“ aus der Mail (`?aktion=ablehnen`) — gleicher Token, andere Aktion.
@@ -95,7 +95,7 @@ const renderSaunaApprovalPage = async (navigationTree) => {
     const content = element('div', {className: 'content-card'});
 
     app.replaceChildren(
-        buildSiteHeader(navigationTree, SAUNA_APPROVAL_SLUG, []),
+        buildSiteHeader(navigationTree, SAUNA_APPROVAL_PATH, []),
         element('main', {
             className: 'page-shell',
             children: [

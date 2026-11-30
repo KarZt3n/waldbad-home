@@ -3,10 +3,13 @@
 namespace App\UI\Site\Http;
 
 use App\Logic\Content\Branding\Query\GetSiteBrandingQuery;
+use App\Logic\Content\Extension\Model\PageExtension;
+use App\Logic\Content\Page\Query\FindPublishedExtensionPageSlugQuery;
 use App\Logic\Content\Page\Query\GetPublicPageMetadataQuery;
 use App\Logic\Content\Page\Query\GetPublishedPageQuery;
 use App\UI\Content\Page\Http\PublicPageResponseFactory;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
@@ -19,6 +22,7 @@ class FrontendController extends AbstractController
         private readonly PublicSiteChromeResponseFactory $chrome,
         private readonly GetPublishedPageQuery $publishedPage,
         private readonly PublicPageResponseFactory $publicPage,
+        private readonly FindPublishedExtensionPageSlugQuery $extensionPage,
     ) {
     }
 
@@ -39,15 +43,25 @@ class FrontendController extends AbstractController
 
     /**
      * „Meine Mitgliedschaft“ (siehe `PublicMemberAccessController`, `RoutingMemberAccessLinkBuilder`)
-     * — bewusst eine eigene, feste Route statt einer CMS-Seite (`/seite/{slug}`): die Ansicht hängt
-     * nicht von redaktionell gepflegtem Inhalt ab und soll unter einer stabilen, per Mail
-     * verschickbaren URL erreichbar sein, ohne dass dafür erst eine Seite mit passendem Slug
-     * angelegt werden muss.
+     * — feste Einstiegs-URL. Ist eine Seite mit der Erweiterung „Meine Mitgliedschaft“ veröffentlicht,
+     * geht es samt `?token=` dorthin weiter (so funktionieren ältere Mails); sonst zeigt die feste
+     * Route Anfrageformular bzw. Passwortabfrage selbst. Neue Mails verlinken direkt auf die Seite
+     * (siehe `RoutingMemberAccessLinkBuilder`).
      */
     #[Route('/meine-mitgliedschaft', name: 'public_member_access', methods: ['GET'])]
-    public function memberAccess(): Response
+    public function memberAccess(Request $request): Response
     {
-        return $this->renderPublic('meine-mitgliedschaft', 'Meine Mitgliedschaft');
+        $slug = $this->extensionPage->execute(PageExtension::MemberSelfService);
+        if ($slug !== null) {
+            $target = $slug === 'startseite'
+                ? $this->generateUrl('public_home')
+                : $this->generateUrl('public_page', ['slug' => $slug]);
+            $query = $request->getQueryString();
+
+            return $this->redirect($query === null ? $target : $target.'?'.$query);
+        }
+
+        return $this->renderPublic('/meine-mitgliedschaft', 'Meine Mitgliedschaft');
     }
 
     /**
@@ -58,7 +72,7 @@ class FrontendController extends AbstractController
     #[Route('/e-mail-einwilligung', name: 'public_email_consent', methods: ['GET'])]
     public function emailConsent(): Response
     {
-        return $this->renderPublic('e-mail-einwilligung', 'E-Mail-Einwilligung');
+        return $this->renderPublic('/e-mail-einwilligung', 'E-Mail-Einwilligung');
     }
 
     /**
@@ -68,7 +82,7 @@ class FrontendController extends AbstractController
     #[Route('/sauna-anfrage', name: 'public_sauna_booking_approval', methods: ['GET'])]
     public function saunaBookingApproval(): Response
     {
-        return $this->renderPublic('sauna-anfrage', 'Sauna-Anfrage');
+        return $this->renderPublic('/sauna-anfrage', 'Sauna-Anfrage');
     }
 
     #[Route('/admin/{path}', name: 'admin_app', requirements: ['path' => '.*'], defaults: ['path' => ''], methods: ['GET'])]
@@ -129,6 +143,8 @@ class FrontendController extends AbstractController
                 'navigation' => $this->chrome->navigation(),
                 'footerLinks' => $this->chrome->footerLinks(),
                 'socialMediaLinks' => $this->chrome->socialMediaLinks(),
+                'memberAccessPageSlug' => $this->extensionPage->execute(PageExtension::MemberSelfService),
+                'memberMenuLinks' => $this->chrome->memberMenuLinks(),
                 'page' => $page,
             ], JSON_THROW_ON_ERROR | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE),
         ], new Response(status: $status));

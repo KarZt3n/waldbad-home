@@ -106,11 +106,11 @@ readonly class PageAuthorizationService
         }
     }
 
-    /** Die Footer-Seiten erscheinen ebenso ohne Freigabe sofort auf allen Seiten. */
+    /** Footer und Benutzermenü erscheinen ebenso ohne Freigabe sofort auf allen Seiten. */
     public function assertCanEditFooterNavigation(PageAuthorizationContext $context): void
     {
         if (!$this->canEditExtensionTexts($context)) {
-            throw new AccessDeniedException('Den Footer dürfen nur Redakteure mit Veröffentlichungsrecht für alle Seiten ändern.');
+            throw new AccessDeniedException('Footer und Benutzermenü dürfen nur Redakteure mit Veröffentlichungsrecht für alle Seiten ändern.');
         }
     }
 

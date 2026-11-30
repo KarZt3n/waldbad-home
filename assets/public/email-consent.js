@@ -5,7 +5,7 @@
 // Einwilligung ungewollt auslösen.
 
 import {app, element, formMessage, request} from '../core.js';
-import {buildSiteFooter, buildSiteHeader, buildSocialMediaBar, EMAIL_CONSENT_SLUG} from './site-chrome.js';
+import {buildSiteFooter, buildSiteHeader, buildSocialMediaBar, EMAIL_CONSENT_PATH} from './site-chrome.js';
 
 
 const renderEmailConsentConfirmation = (token) => {
@@ -43,7 +43,7 @@ const renderEmailConsentPage = async (navigationTree) => {
     const content = token ? renderEmailConsentConfirmation(token) : renderEmailConsentMissingToken();
 
     app.replaceChildren(
-        buildSiteHeader(navigationTree, EMAIL_CONSENT_SLUG, []),
+        buildSiteHeader(navigationTree, EMAIL_CONSENT_PATH, []),
         element('main', {
             className: 'page-shell',
             children: [

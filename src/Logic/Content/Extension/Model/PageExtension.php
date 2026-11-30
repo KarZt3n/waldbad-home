@@ -19,6 +19,7 @@ enum PageExtension: string
     case NextEventOrWorkAssignment = 'next_event_or_work_assignment';
     case Sauna = 'sauna';
     case PhotoAlbums = 'photo_albums';
+    case MemberSelfService = 'member_self_service';
 
     public function label(): string
     {
@@ -32,6 +33,7 @@ enum PageExtension: string
             self::NextEventOrWorkAssignment => 'Veranstaltung/Arbeitseinsatz: nächste',
             self::Sauna => 'Sauna: Belegungskalender und Anfrage',
             self::PhotoAlbums => 'Fotos: Archiv nach Jahren',
+            self::MemberSelfService => 'Meine Mitgliedschaft',
         };
     }
 
@@ -44,6 +46,7 @@ enum PageExtension: string
             self::NextEvent, self::NextWorkAssignment, self::NextEventOrWorkAssignment => 'Hebt den nächsten anstehenden Termin hervor.',
             self::Sauna => 'Belegungskalender der Sauna mit Anfrageformular.',
             self::PhotoAlbums => 'Fotoarchiv, nach Jahren gruppiert.',
+            self::MemberSelfService => 'Formular „Zugang anfordern“; über den Link aus der Zugangsmail an derselben Stelle Passwortabfrage und Mitgliedsdaten. Zugangsmails verlinken auf diese Seite.',
         };
     }
 

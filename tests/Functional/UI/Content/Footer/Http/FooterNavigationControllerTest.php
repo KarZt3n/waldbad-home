@@ -67,6 +67,45 @@ final class FooterNavigationControllerTest extends WebTestCase
         ]], $this->responseData());
     }
 
+    /** Das Benutzermenü ist unabhängig vom Footer; bis zum ersten Speichern bleibt dort der feste Link. */
+    public function testPublisherDefinesMemberMenuPagesIndependentlyOfFooter(): void
+    {
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->login('member-menu@example.test', ModuleRole::Publisher)];
+        $this->publishedPage('Impressum', 'impressum', $headers);
+        $accessId = $this->publishedPage('Mein Zugang', 'mein-zugang', $headers);
+
+        $this->client->request('GET', '/api/admin/v1/member-menu-navigation');
+        self::assertResponseIsSuccessful();
+        $admin = $this->responseData();
+        self::assertSame([], $admin['pages']);
+        self::assertFalse($admin['configured']);
+        $this->assertEmbeddedMemberMenu(null);
+
+        $this->client->jsonRequest('PUT', '/api/admin/v1/member-menu-navigation', ['pageIds' => [$accessId]], $headers);
+        self::assertResponseIsSuccessful();
+        self::assertTrue($this->responseData()['configured']);
+        $this->assertEmbeddedMemberMenu([['label' => 'Mein Zugang', 'slug' => 'mein-zugang']]);
+
+        // Der Footer behält seine Vorbelegung.
+        $this->client->request('GET', '/api/public/v1/footer-navigation');
+        self::assertSame(['items' => [['label' => 'Impressum', 'slug' => 'impressum']]], $this->responseData());
+
+        // Leer gespeichert: kein Eintrag mehr (das Symbol wird dann ausgeblendet).
+        $this->client->jsonRequest('PUT', '/api/admin/v1/member-menu-navigation', ['pageIds' => []], $headers);
+        self::assertResponseIsSuccessful();
+        $this->assertEmbeddedMemberMenu([]);
+    }
+
+    /** @param list<array{label: string, slug: string}>|null $expected */
+    private function assertEmbeddedMemberMenu(?array $expected): void
+    {
+        $crawler = $this->client->request('GET', '/meine-mitgliedschaft');
+        self::assertResponseIsSuccessful();
+        $embedded = json_decode($crawler->filter('#site-chrome-data')->text(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($embedded);
+        self::assertSame($expected, $embedded['memberMenuLinks']);
+    }
+
     public function testRejectsInvalidInput(): void
     {
         $headers = ['HTTP_X_CSRF_TOKEN' => $this->login('footer-admin@example.test', ModuleRole::Publisher)];

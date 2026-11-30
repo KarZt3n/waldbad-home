@@ -195,6 +195,12 @@ const renderPublicBlock = (block, context = {visited: new Set(), pagesById: null
     if (block.type === 'extension' && block.extensionKey === 'photo_albums') {
         return lazyExtension(async () => (await import('./public/photo-albums.js')).renderPhotoAlbumsExtension(context.isPreview === true));
     }
+    if (block.type === 'extension' && block.extensionKey === 'member_self_service') {
+        return lazyExtension(async () => (await import('./public/member-self-service.js')).renderMemberSelfServiceExtension({
+            preview: context.isPreview === true,
+            token: context.url?.searchParams.get('token') || null,
+        }));
+    }
     if (block.type === 'extension' && block.extensionKey === 'sauna') {
         return lazyExtension(async () => (await import('./public/sauna.js')).renderSaunaExtension(context.isPreview === true));
     }

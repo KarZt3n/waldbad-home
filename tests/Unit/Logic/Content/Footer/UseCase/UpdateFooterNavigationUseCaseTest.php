@@ -5,6 +5,7 @@ namespace App\Tests\Unit\Logic\Content\Footer\UseCase;
 use App\Logic\Common\Exception\BusinessRuleViolationException;
 use App\Logic\Content\Footer\Manager\FooterNavigationManagerInterface;
 use App\Logic\Content\Footer\Model\FooterNavigation;
+use App\Logic\Content\Footer\Model\PageLinkMenu;
 use App\Logic\Content\Footer\UseCase\UpdateFooterNavigationUseCase;
 use App\Logic\Content\Page\Manager\PageManagerInterface;
 use App\Tests\Unit\Logic\Content\Footer\FooterTestPages;
@@ -20,7 +21,7 @@ final class UpdateFooterNavigationUseCaseTest extends TestCase
             ->with(self::callback(static fn (FooterNavigation $navigation): bool => $navigation->pageIds === ['p-b', 'p-a']))
             ->willReturnArgument(0);
 
-        (new UpdateFooterNavigationUseCase($manager, $this->pageManager()))->execute(['p-b', 'p-a']);
+        (new UpdateFooterNavigationUseCase($manager, $this->pageManager()))->execute(PageLinkMenu::Footer, ['p-b', 'p-a']);
     }
 
     public function testRejectsUnknownPage(): void
@@ -29,7 +30,7 @@ final class UpdateFooterNavigationUseCaseTest extends TestCase
         $manager->expects(self::never())->method('save');
 
         $this->expectException(BusinessRuleViolationException::class);
-        (new UpdateFooterNavigationUseCase($manager, $this->pageManager()))->execute(['p-a', 'p-unknown']);
+        (new UpdateFooterNavigationUseCase($manager, $this->pageManager()))->execute(PageLinkMenu::Footer, ['p-a', 'p-unknown']);
     }
 
     private function pageManager(): PageManagerInterface

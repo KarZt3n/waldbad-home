@@ -5,6 +5,7 @@ namespace App\Logic\Content\Footer\UseCase;
 use App\Logic\Common\Exception\BusinessRuleViolationException;
 use App\Logic\Content\Footer\Manager\FooterNavigationManagerInterface;
 use App\Logic\Content\Footer\Model\FooterNavigation;
+use App\Logic\Content\Footer\Model\PageLinkMenu;
 use App\Logic\Content\Page\Manager\PageManagerInterface;
 use App\Logic\Content\Page\Model\Page;
 
@@ -20,9 +21,9 @@ readonly class UpdateFooterNavigationUseCase
     /**
      * @param list<string> $pageIds in Anzeigereihenfolge
      */
-    public function execute(array $pageIds): void
+    public function execute(PageLinkMenu $menu, array $pageIds): void
     {
-        $navigation = new FooterNavigation($pageIds);
+        $navigation = new FooterNavigation($menu, $pageIds);
         $existingIds = array_map(static fn (Page $page): string => $page->id, $this->pageManager->all());
         foreach ($navigation->pageIds as $pageId) {
             if (!in_array($pageId, $existingIds, true)) {

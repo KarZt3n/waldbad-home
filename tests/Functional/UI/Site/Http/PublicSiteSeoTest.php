@@ -101,6 +101,36 @@ final class PublicSiteSeoTest extends WebTestCase
         }
     }
 
+    /**
+     * Mit veröffentlichter Seite samt Erweiterung führen `/meine-mitgliedschaft` und das Kopfzeilen-Menü
+     * dorthin, ältere Zugangslinks samt Token ebenso.
+     */
+    public function testMemberAccessRouteForwardsToPageWithMemberSelfServiceExtension(): void
+    {
+        $crawler = $this->client->request('GET', '/meine-mitgliedschaft?token=abc');
+        self::assertResponseIsSuccessful();
+        $embedded = json_decode($crawler->filter('#site-chrome-data')->text(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($embedded);
+        self::assertNull($embedded['memberAccessPageSlug']);
+
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->login()];
+        $extension = [['type' => 'extension', 'content' => '', 'extensionKey' => 'member_self_service']];
+        $this->page('Mein Zugang (Entwurf)', 'mein-zugang-entwurf', $headers, publish: false, blocks: $extension);
+        $this->page('Mein Zugang', 'mein-zugang', $headers, publish: true, blocks: $extension);
+
+        $this->client->request('GET', '/meine-mitgliedschaft');
+        self::assertResponseRedirects('/seite/mein-zugang', 302);
+
+        $this->client->request('GET', '/meine-mitgliedschaft?token=abc');
+        self::assertResponseRedirects('/seite/mein-zugang?token=abc', 302);
+
+        $crawler = $this->client->request('GET', '/seite/mein-zugang');
+        self::assertResponseIsSuccessful();
+        $embedded = json_decode($crawler->filter('#site-chrome-data')->text(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($embedded);
+        self::assertSame('mein-zugang', $embedded['memberAccessPageSlug']);
+    }
+
     /** Formulare, Sonderseiten und Erweiterungen wie die Sauna werden erst bei Bedarf nachgeladen. */
     public function testPublicPagePreloadsOnlyCommonModules(): void
     {
@@ -141,15 +171,18 @@ final class PublicSiteSeoTest extends WebTestCase
         self::assertMatchesRegularExpression('#/assets/vendor/es-module-shims/[^"\']+\.js#', $html);
     }
 
-    /** @param array<string, string> $headers */
-    private function page(string $title, string $slug, array $headers, bool $publish, bool $visible = true, ?string $seoTitle = null, ?string $seoDescription = null): void
+    /**
+     * @param array<string, string> $headers
+     * @param list<array<string, string>>|null $blocks
+     */
+    private function page(string $title, string $slug, array $headers, bool $publish, bool $visible = true, ?string $seoTitle = null, ?string $seoDescription = null, ?array $blocks = null): void
     {
         $this->client->jsonRequest('POST', '/api/admin/v1/pages', [
             'title' => $title,
             'slug' => $slug,
             'navigationLabel' => $title,
             'parentId' => null,
-            'blocks' => [['type' => 'rich_text', 'content' => '<p>Inhalt</p>']],
+            'blocks' => $blocks ?? [['type' => 'rich_text', 'content' => '<p>Inhalt</p>']],
             'visible' => $visible,
             'showInNavigation' => false,
             'navigationPosition' => 0,

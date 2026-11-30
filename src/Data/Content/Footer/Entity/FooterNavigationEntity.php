@@ -6,14 +6,13 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
- * Einzeilige Singleton-Tabelle für die Seiten im Footer (siehe `FooterNavigation`). Die feste Id
- * `self::ID` verhindert, dass versehentlich mehrere Zeilen entstehen.
+ * Eine Zeile je Seitenmenü (siehe `FooterNavigation`); die Id ist der Wert von `PageLinkMenu`
+ * (`default` = Footer), sodass je Menü höchstens eine Zeile entsteht.
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'footer_navigation_settings')]
 class FooterNavigationEntity
 {
-    public const string ID = 'default';
 
     /**
      * @param list<string> $pageIds

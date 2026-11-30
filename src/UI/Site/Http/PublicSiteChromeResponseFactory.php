@@ -3,6 +3,7 @@
 namespace App\UI\Site\Http;
 
 use App\Logic\Content\Footer\Dto\FooterLinkResponse;
+use App\Logic\Content\Footer\Model\PageLinkMenu;
 use App\Logic\Content\Footer\Query\GetPublicFooterLinksQuery;
 use App\Logic\Content\Page\Query\GetNavigationQuery;
 use App\Logic\Content\SocialMedia\Dto\SocialMediaLinkResponse;
@@ -30,10 +31,32 @@ readonly class PublicSiteChromeResponseFactory
     /** @return list<array{label: string, slug: string}> */
     public function footerLinks(): array
     {
+        return $this->links($this->footerLinks->execute(PageLinkMenu::Footer) ?? []);
+    }
+
+    /**
+     * Seiten unter dem Personensymbol; `null`, solange das Menü nie gespeichert wurde (dann steht dort
+     * weiter „Meine Mitgliedschaft“, siehe `buildMemberAccessNav`).
+     *
+     * @return list<array{label: string, slug: string}>|null
+     */
+    public function memberMenuLinks(): ?array
+    {
+        $links = $this->footerLinks->execute(PageLinkMenu::MemberMenu);
+
+        return $links === null ? null : $this->links($links);
+    }
+
+    /**
+     * @param list<FooterLinkResponse> $links
+     * @return list<array{label: string, slug: string}>
+     */
+    private function links(array $links): array
+    {
         return array_map(static fn (FooterLinkResponse $link): array => [
             'label' => $link->label,
             'slug' => $link->slug,
-        ], $this->footerLinks->execute());
+        ], $links);
     }
 
     /** @return list<array{platform: string, label: string, url: string}> */

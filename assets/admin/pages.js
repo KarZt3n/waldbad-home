@@ -795,6 +795,7 @@ const blockEditor = (block, index, handlers) => {
             element('option', {text: 'Veranstaltung/Arbeitseinsatz: nächste', attributes: {value: 'next_event_or_work_assignment'}}),
             element('option', {text: 'Sauna: Belegungskalender und Anfrage', attributes: {value: 'sauna'}}),
             element('option', {text: 'Fotos: Archiv nach Jahren', attributes: {value: 'photo_albums'}}),
+            element('option', {text: 'Meine Mitgliedschaft', attributes: {value: 'member_self_service'}}),
         ]});
         select.value = block.extensionKey || 'membership_application';
         block.extensionKey = select.value;
@@ -1750,6 +1751,7 @@ const pagesTabs = () => [
         ['extensions', 'Erweiterungen', ['seiten', 'erweiterungen'], () => showPageExtensions()],
         ['social-media', 'Social Media', ['seiten', 'social-media'], () => showSocialMedia()],
         ['footer', 'Footer', ['seiten', 'footer'], () => showFooterNavigation()],
+        ['member-menu', 'Benutzermenü', ['seiten', 'benutzermenue'], () => showMemberMenuNavigation()],
         ['logo', 'Logo', ['seiten', 'logo'], () => showSiteBranding()],
     ]),
 ];
@@ -1791,6 +1793,10 @@ const showFooterNavigation = async () => {
     mountPagesTab('footer', await renderFooterNavigation(showFooterNavigation));
 };
 
+const showMemberMenuNavigation = async () => {
+    mountPagesTab('member-menu', await renderFooterNavigation(showMemberMenuNavigation, 'member'));
+};
+
 const showSiteBranding = async () => {
     mountPagesTab('logo', await renderSiteBranding(showSiteBranding));
 };
@@ -1806,6 +1812,10 @@ const showPages = async (segments = []) => {
     }
     if (segments[0] === 'seiten' && segments[1] === 'footer' && !isPageAccessRestricted()) {
         await showFooterNavigation();
+        return;
+    }
+    if (segments[0] === 'seiten' && segments[1] === 'benutzermenue' && !isPageAccessRestricted()) {
+        await showMemberMenuNavigation();
         return;
     }
     if (segments[0] === 'seiten' && segments[1] === 'logo' && !isPageAccessRestricted()) {

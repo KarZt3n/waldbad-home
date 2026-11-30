@@ -1,13 +1,14 @@
-// „Meine Mitgliedschaft“: eigenständige öffentliche Ansicht außerhalb des CMS-Seitenbaums. Ohne
-// `?token=` das Anfrageformular (`renderMemberAccessRequestForm`), mit Token die Passwortabfrage
-// (`renderMemberSelfServicePasswordGate`) vor den nur lesbaren Mitgliedsdaten
-// (`renderMemberSelfServiceData`).
+// „Meine Mitgliedschaft“: eigenständige Ansicht unter `/meine-mitgliedschaft`. Ohne `?token=` das
+// Anfrageformular (`renderMemberAccessRequestForm`), mit Token (Link aus der Zugangsmail) die
+// Passwortabfrage (`renderMemberSelfServicePasswordGate`) vor den Mitgliedsdaten
+// (`renderMemberSelfServiceData`). Das Anfrageformular gibt es zusätzlich als Seitenerweiterung
+// (`member_self_service`, siehe `renderMemberSelfServiceExtension`) für eine im CMS gestaltete Seite.
 
 import {
     app, contributionAge, element, field, fieldRow, FAMILY_ROLE_LABELS, formatDateDE, formatEuro, formMessage, MEMBER_FUNCTION_LABELS,
     PAYMENT_INTERVAL_LABELS, PAYMENT_METHOD_LABELS, request, SALUTATION_LABELS, toast,
 } from '../core.js';
-import {buildMemberAccessNav, buildSiteFooter, buildSiteHeader, buildSocialMediaBar, MEMBER_ACCESS_SLUG} from './site-chrome.js';
+import {buildMemberAccessNav, buildSiteFooter, buildSiteHeader, buildSocialMediaBar, MEMBER_ACCESS_PATH, memberAccessHref} from './site-chrome.js';
 
 // E-Mail-Einwilligung vorerst nicht anzeigen (Umschalter im Bearbeiten-Dialog und Zeile in den
 // Kontaktdaten). Code, API und Bestätigungsseite bleiben erhalten — zum Einblenden auf `true` setzen.
@@ -534,7 +535,7 @@ const renderMemberSelfServicePasswordGate = (token) => {
         passwordField,
         message,
         element('button', {className: 'button', text: 'Bestätigen', attributes: {type: 'submit'}}),
-        element('a', {className: 'button', text: 'Neuen Zugang anfordern', attributes: {href: '/' + MEMBER_ACCESS_SLUG}}),
+        element('a', {className: 'button', text: 'Neuen Zugang anfordern', attributes: {href: memberAccessHref()}}),
         memberAccessSupportNote(),
     ]});
     passwordField.querySelector('input').required = true;
@@ -599,17 +600,27 @@ const renderMemberAccessRequestForm = () => {
 
     return form;
 };
+const memberSelfServiceContent = (token) => token ? renderMemberSelfServicePasswordGate(token) : renderMemberAccessRequestForm();
 /**
- * „Meine Mitgliedschaft" (siehe `MEMBER_ACCESS_SLUG`, `buildMemberAccessNav`) — eigenständige
- * Ansicht außerhalb des CMS-Seitenbaums: ohne `?token=` das Anfrageformular, mit Token die
- * Passwortabfrage vor den Mitgliedsdaten (siehe `renderMemberSelfServicePasswordGate`).
+ * Seitenerweiterung „Meine Mitgliedschaft“ auf einer im CMS gestalteten Seite: das Formular „Zugang
+ * anfordern“; der Link aus der Zugangsmail führt auf dieselbe Seite mit `?token=` und zeigt dann an
+ * dieser Stelle Passwortabfrage und Mitgliedsdaten (siehe `RoutingMemberAccessLinkBuilder`). `token`
+ * kommt aus der Adresse der aufgerufenen Seite (siehe `preparePublicPage`). In der
+ * Redaktionsvorschau ein Hinweis statt des Formulars.
+ */
+const renderMemberSelfServiceExtension = ({preview = false, token = null} = {}) => preview
+    ? element('p', {className: 'empty-copy', text: 'Hier erscheint im Frontend das Formular „Zugang anfordern“ bzw. mit dem Link aus der Zugangsmail die Passwortabfrage und die Mitgliedsdaten.'})
+    : memberSelfServiceContent(token);
+/**
+ * „Meine Mitgliedschaft“ (siehe `MEMBER_ACCESS_PATH`) als eigenständige Ansicht, solange keine Seite
+ * mit der Erweiterung veröffentlicht ist: ohne `?token=` das Anfrageformular, mit Token die
+ * Passwortabfrage vor den Mitgliedsdaten.
  */
 const renderMemberSelfServicePage = async (navigationTree) => {
-    const token = new URLSearchParams(window.location.search).get('token');
-    const content = token ? renderMemberSelfServicePasswordGate(token) : renderMemberAccessRequestForm();
+    const content = memberSelfServiceContent(new URLSearchParams(window.location.search).get('token'));
 
     app.replaceChildren(
-        buildSiteHeader(navigationTree, MEMBER_ACCESS_SLUG, [buildMemberAccessNav()]),
+        buildSiteHeader(navigationTree, MEMBER_ACCESS_PATH, [buildMemberAccessNav()]),
         element('main', {
             className: 'page-shell',
             children: [
@@ -628,4 +639,4 @@ const renderMemberSelfServicePage = async (navigationTree) => {
     );
 };
 
-export {renderMemberSelfServicePage};
+export {renderMemberSelfServiceExtension, renderMemberSelfServicePage};

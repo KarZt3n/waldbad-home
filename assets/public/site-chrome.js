@@ -5,14 +5,14 @@
 
 import {app, element, pageHref, request, treeContainsSlug} from '../core.js';
 
-// Fester Slug der eigenständigen Route `/meine-mitgliedschaft` (siehe `FrontendController`) — keine
-// CMS-Seite, die Ansicht hängt nicht von redaktionell gepflegtem Inhalt ab (siehe `preparePublicPage`,
-// `renderMemberSelfServicePage`).
-const MEMBER_ACCESS_SLUG = 'meine-mitgliedschaft';
-// Feste Sonderseiten ohne CMS-Seite; hier statt in ihren Modulen, damit `public.js` sie erkennt,
-// ohne die Module vorab laden zu müssen.
-const EMAIL_CONSENT_SLUG = 'e-mail-einwilligung';
-const SAUNA_APPROVAL_SLUG = 'sauna-anfrage';
+// Feste Sonderseiten ohne CMS-Seite (siehe `FrontendController`, `preparePublicPage`). Sie werden über
+// ihren Pfad statt über einen Slug erkannt, weil eine CMS-Seite denselben Slug tragen darf (etwa
+// `/seite/meine-mitgliedschaft` für die redaktionell gestaltete Seite mit dem Zugangsformular); ein
+// Seiten-Slug beginnt nie mit `/`. Hier statt in ihren Modulen, damit `public.js` sie erkennt, ohne
+// die Module vorab laden zu müssen.
+const MEMBER_ACCESS_PATH = '/meine-mitgliedschaft';
+const EMAIL_CONSENT_PATH = '/e-mail-einwilligung';
+const SAUNA_APPROVAL_PATH = '/sauna-anfrage';
 // Beim Seitenwechsel ohne Neuladen (siehe `navigateTo` in `public.js`) entsteht die Kopfzeile jedes Mal
 // neu; die Listener der vorherigen am `document` werden darüber wieder entfernt.
 let headerListeners = new AbortController();
@@ -306,9 +306,19 @@ const buildSiteFooter = () => {
 };
 /**
  * Icon ganz rechts in der Kopfzeile (siehe `buildSiteHeader`) — bei Klick öffnet sich ein Pulldown
- * mit dem Link zu „Meine Mitgliedschaft" (`/meine-mitgliedschaft`, siehe `MEMBER_ACCESS_SLUG`,
- * `renderMemberSelfServicePage`).
+ * mit den unter „Seiten“ → „Benutzermenü“ gepflegten Seiten. Solange das Menü nie gespeichert wurde
+ * (`memberMenuLinks` = `null`), steht dort fest „Meine Mitgliedschaft“ (siehe `memberAccessHref`);
+ * gespeichert, aber leer, entfällt das Symbol.
  */
+/**
+ * Ziel für „Meine Mitgliedschaft“: die veröffentlichte CMS-Seite mit der gleichnamigen Erweiterung,
+ * sonst die feste Route (der Server liefert den Slug mit, siehe `FrontendController`).
+ */
+const memberAccessHref = () => {
+    const slug = embeddedSiteData()?.memberAccessPageSlug;
+
+    return typeof slug === 'string' && slug !== '' ? pageHref(slug) : MEMBER_ACCESS_PATH;
+};
 const buildMemberAccessNav = () => {
     memberAccessListeners.abort();
     memberAccessListeners = new AbortController();
@@ -325,10 +335,17 @@ const buildMemberAccessNav = () => {
         },
     });
     toggle.append(icon);
-    const menu = element('div', {className: 'member-access-menu', children: [
-        element('a', {text: 'Meine Mitgliedschaft', attributes: {href: '/' + MEMBER_ACCESS_SLUG}}),
-    ]});
+    const configuredLinks = embeddedSiteData()?.memberMenuLinks;
+    const links = Array.isArray(configuredLinks)
+        ? configuredLinks.map((link) => ({label: link.label, href: pageHref(link.slug)}))
+        : [{label: 'Meine Mitgliedschaft', href: memberAccessHref()}];
+    const menu = element('div', {className: 'member-access-menu', children: links.map((link) => element('a', {text: link.label, attributes: {href: link.href}}))});
     const container = element('div', {className: 'member-access-nav', children: [toggle, menu]});
+    container.hidden = links.length === 0;
+    // Klick auf einen Eintrag wechselt die Seite ohne Neuladen; das Menü soll dabei zugehen.
+    menu.addEventListener('click', (event) => {
+        if (event.target.closest('a')) close();
+    });
     const close = () => {
         container.classList.remove('open');
         toggle.setAttribute('aria-expanded', 'false');
@@ -348,4 +365,4 @@ const buildMemberAccessNav = () => {
     return container;
 };
 
-export {embeddedOrRequest, takeEmbeddedPage, EMAIL_CONSENT_SLUG, MEMBER_ACCESS_SLUG, SAUNA_APPROVAL_SLUG, buildSiteHeader, buildSiteFooter, buildMemberAccessNav, buildSocialMediaBar};
+export {embeddedOrRequest, takeEmbeddedPage, EMAIL_CONSENT_PATH, MEMBER_ACCESS_PATH, SAUNA_APPROVAL_PATH, buildSiteHeader, buildSiteFooter, buildMemberAccessNav, buildSocialMediaBar, memberAccessHref};
