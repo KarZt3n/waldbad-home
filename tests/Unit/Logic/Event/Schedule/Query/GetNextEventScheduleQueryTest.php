@@ -66,7 +66,7 @@ final class GetNextEventScheduleQueryTest extends TestCase
             id: $id, kind: $kind, title: 'Titel', date: $date, time: '10:00', content: '', mediaUrl: null,
             mediaAlt: null, mediaSource: null, layout: null, imageWidthPercent: null, verticalAlignment: null,
             textAlignment: null, imageFit: null, helpEnabled: false, helpButtonLabel: null, visible: $visible,
-            activities: [], callToActions: [], createdAt: $now, updatedAt: $now,
+            activities: [], callToActions: [], images: [], createdAt: $now, updatedAt: $now,
         );
     }
 }

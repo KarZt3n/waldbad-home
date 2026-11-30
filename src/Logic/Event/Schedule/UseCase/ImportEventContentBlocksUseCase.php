@@ -92,6 +92,7 @@ readonly class ImportEventContentBlocksUseCase
             visible: $page->visible && $page->status === PageStatus::Published,
             activities: $this->activities($block->eventActivities),
             callToActions: $this->callToActions($block->eventCallToActions),
+            images: [],
             createdAt: $now,
             updatedAt: $now,
         );

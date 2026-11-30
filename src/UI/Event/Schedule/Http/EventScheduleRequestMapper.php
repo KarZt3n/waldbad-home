@@ -8,6 +8,7 @@ use App\Logic\Event\Schedule\Dto\CreateEventScheduleRequest;
 use App\Logic\Event\Schedule\Dto\UpdateEventScheduleRequest;
 use App\Logic\Event\Schedule\Model\EventScheduleActivity;
 use App\Logic\Event\Schedule\Model\EventScheduleCallToAction;
+use App\Logic\Event\Schedule\Model\EventScheduleImage;
 use App\Logic\Event\Schedule\Model\EventScheduleKind;
 use Symfony\Component\HttpFoundation\InputBag;
 use Symfony\Component\HttpFoundation\Request;
@@ -44,6 +45,7 @@ readonly class EventScheduleRequestMapper
             visible: $data->getBoolean('visible', true),
             activities: $this->activities($data),
             callToActions: $this->callToActions($data),
+            images: $this->images($data),
         );
     }
 
@@ -70,6 +72,7 @@ readonly class EventScheduleRequestMapper
             visible: $data->getBoolean('visible', true),
             activities: $this->activities($data),
             callToActions: $this->callToActions($data),
+            images: $this->images($data),
         );
     }
 
@@ -164,6 +167,35 @@ readonly class EventScheduleRequestMapper
                 label: trim(strip_tags($label)),
                 url: $url === null || trim($url) === '' ? null : trim($url),
                 pageId: $pageId === null || trim($pageId) === '' ? null : trim($pageId),
+            );
+        }
+
+        return $mapped;
+    }
+
+    /**
+     * @param InputBag<string|int|float|bool|null> $data
+     * @return list<EventScheduleImage>
+     */
+    private function images(InputBag $data): array
+    {
+        $images = $data->all('images');
+        if (!array_is_list($images)) {
+            throw new BadRequestHttpException('Die weiteren Bilder müssen als Liste angegeben werden.');
+        }
+
+        $mapped = [];
+        foreach ($images as $position => $image) {
+            $url = is_array($image) ? ($image['url'] ?? null) : null;
+            $alt = is_array($image) ? ($image['alt'] ?? null) : null;
+            if (!is_string($url) || trim($url) === '' || ($alt !== null && !is_string($alt))) {
+                throw new BadRequestHttpException('Ein weiteres Bild benötigt eine Bild-URL.');
+            }
+            $mapped[] = new EventScheduleImage(
+                id: $this->identifierGenerator->generate(),
+                position: $position,
+                url: $url,
+                alt: $alt === null ? null : strip_tags($alt),
             );
         }
 

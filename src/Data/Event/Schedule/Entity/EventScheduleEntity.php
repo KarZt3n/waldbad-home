@@ -23,6 +23,11 @@ class EventScheduleEntity
     #[ORM\OrderBy(['position' => 'ASC'])]
     private Collection $callToActions;
 
+    /** @var Collection<int, EventScheduleImageEntity> */
+    #[ORM\OneToMany(targetEntity: EventScheduleImageEntity::class, mappedBy: 'schedule', cascade: ['persist', 'remove'], orphanRemoval: true)]
+    #[ORM\OrderBy(['position' => 'ASC'])]
+    private Collection $images;
+
     public function __construct(
         #[ORM\Id]
         #[ORM\Column(type: Types::STRING, length: 36)]
@@ -66,6 +71,7 @@ class EventScheduleEntity
     ) {
         $this->activities = new ArrayCollection();
         $this->callToActions = new ArrayCollection();
+        $this->images = new ArrayCollection();
     }
 
     public function getId(): string { return $this->id; }
@@ -109,6 +115,35 @@ class EventScheduleEntity
         $this->callToActions->clear();
         foreach ($callToActions as $callToAction) {
             $this->callToActions->add($callToAction);
+        }
+    }
+
+    /** @return list<EventScheduleImageEntity> */
+    public function getImages(): array
+    {
+        $images = array_values($this->images->toArray());
+        usort($images, static fn (EventScheduleImageEntity $a, EventScheduleImageEntity $b): int => $a->getPosition() <=> $b->getPosition());
+
+        return $images;
+    }
+
+    /**
+     * Gleicht die Bilder ab, statt sie neu anzulegen: Weiterverwendete Einträge behalten ihre
+     * Kennung, ohne dass Doctrine sie im selben Flush zugleich löscht und wieder einfügt.
+     *
+     * @param list<EventScheduleImageEntity> $images
+     */
+    public function replaceImages(array $images): void
+    {
+        foreach ($this->images->toArray() as $current) {
+            if (!in_array($current, $images, true)) {
+                $this->images->removeElement($current);
+            }
+        }
+        foreach ($images as $image) {
+            if (!$this->images->contains($image)) {
+                $this->images->add($image);
+            }
         }
     }
 

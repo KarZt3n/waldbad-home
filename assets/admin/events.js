@@ -8,6 +8,7 @@ import {actionButton, actionMenu, emptyState, focusLinkedItem, searchField, sect
 import {canEditModule, hasModule} from './session.js';
 import {collectionItemMediaEditor, richTextEditor} from './pages.js';
 import {pagePickerField} from './page-picker.js';
+import {openImagesPicker} from './media-picker.js';
 import {adminPath, setAdminPath, workspace} from './shell.js';
 
 const EVENT_SCHEDULE_KIND_LABELS = {event: 'Veranstaltung', work_assignment: 'Arbeitseinsatz'};
@@ -1373,6 +1374,89 @@ const buildCallToActionEditor = (callToActions, pages, dialogKey, options = {}) 
 };
 
 /**
+ * Hauptbild plus „Weitere Bilder“ einer Veranstaltung. Die weiteren Bilder erscheinen im Frontend
+ * unter dem Hauptbild; jedes lässt sich zum Hauptbild machen (das bisherige rückt dann an seine
+ * Stelle). Ohne Hauptbild wird das erste neu gewählte Bild automatisch zum Hauptbild.
+ */
+const buildEventImagesEditor = (draft, dialogKey) => {
+    const mainSlot = element('div', {className: 'event-main-image-editor'});
+    // Jeder Neuaufbau (nach „Als Hauptbild“) bekommt eigene Feld-IDs.
+    let mainRevision = 0;
+    const renderMain = () => mainSlot.replaceChildren(collectionItemMediaEditor(draft, `event-${dialogKey}-${mainRevision++}`));
+    const list = element('div', {className: 'event-image-editor-list'});
+    const iconButton = (text, label, onClick, modifier = '') => {
+        const button = element('button', {className: `tree-icon-button${modifier}`, text, attributes: {type: 'button', title: label, 'aria-label': label}});
+        button.addEventListener('click', onClick);
+        return button;
+    };
+    const renderImages = () => {
+        list.replaceChildren(...draft.images.map((image, index) => {
+            const alt = element('input', {attributes: {type: 'text', maxlength: '255', placeholder: 'Alternativtext (optional)', 'aria-label': `Alternativtext für Bild ${index + 1}`}});
+            alt.value = image.alt || '';
+            alt.addEventListener('input', () => image.alt = alt.value || null);
+            const moveLeft = iconButton('←', 'Nach vorne', () => {
+                draft.images.splice(index - 1, 0, ...draft.images.splice(index, 1));
+                renderImages();
+            });
+            moveLeft.disabled = index === 0;
+            const moveRight = iconButton('→', 'Nach hinten', () => {
+                draft.images.splice(index + 1, 0, ...draft.images.splice(index, 1));
+                renderImages();
+            });
+            moveRight.disabled = index === draft.images.length - 1;
+            const makeMain = iconButton('★', 'Als Hauptbild verwenden', () => {
+                const previousMain = draft.mediaUrl ? {url: draft.mediaUrl, alt: draft.mediaAlt} : null;
+                draft.mediaUrl = image.url;
+                draft.mediaAlt = image.alt;
+                draft.mediaSource = null;
+                draft.images.splice(index, 1, ...(previousMain ? [previousMain] : []));
+                renderMain();
+                renderImages();
+            });
+            const remove = iconButton('×', 'Bild entfernen', () => {
+                draft.images.splice(index, 1);
+                renderImages();
+            }, ' danger');
+
+            return element('figure', {className: 'event-image-editor-item', children: [
+                element('img', {attributes: {src: image.url, alt: '', loading: 'lazy'}}),
+                element('figcaption', {children: [
+                    alt,
+                    element('div', {className: 'event-image-editor-tools', children: [moveLeft, moveRight, makeMain, remove]}),
+                ]}),
+            ]});
+        }));
+    };
+    const add = element('button', {className: 'secondary-button', text: '＋ Bilder auswählen oder hochladen …', attributes: {type: 'button'}});
+    add.addEventListener('click', () => openImagesPicker((images) => {
+        const known = new Set([draft.mediaUrl, ...draft.images.map((image) => image.url)]);
+        const added = images.filter((image) => !known.has(image.url));
+        if (!added.length) return;
+        if (!draft.mediaUrl) {
+            const [main] = added.splice(0, 1);
+            draft.mediaUrl = main.url;
+            draft.mediaAlt = null;
+            draft.mediaSource = main.source || null;
+            renderMain();
+        }
+        draft.images.push(...added.map((image) => ({url: image.url, alt: null})));
+        renderImages();
+    }));
+    renderMain();
+    renderImages();
+
+    return element('div', {className: 'event-images-editor', children: [
+        element('div', {className: 'field', children: [element('span', {text: 'Hauptbild (optional)'}), mainSlot]}),
+        element('fieldset', {className: 'event-image-editor', children: [
+            element('legend', {text: 'Weitere Bilder'}),
+            element('small', {text: 'Erscheinen im Frontend unter dem Hauptbild. Alle Bilder lassen sich dort per Klick im Vollbild öffnen. ★ macht ein Bild zum Hauptbild.'}),
+            list,
+            add,
+        ]}),
+    ]});
+};
+
+/**
  * Öffnet den Dialog für eine neue/zu bearbeitende Veranstaltung bzw. einen Arbeitseinsatz. Mit
  * `prefill` (einer Vorlage, siehe `openEventTemplateDialog`/„Vorlage verwenden") werden alle Felder
  * außer Datum/Uhrzeit aus der Vorlage übernommen — nur gültig, wenn `schedule` null ist (Vorlagen
@@ -1384,6 +1468,7 @@ const openEventDialog = (schedule, kind, onSaved, handlers, prefill = null) => {
         mediaUrl: schedule?.mediaUrl || prefill?.mediaUrl || null,
         mediaAlt: schedule?.mediaAlt || prefill?.mediaAlt || null,
         mediaSource: schedule?.mediaSource || prefill?.mediaSource || null,
+        images: (schedule?.images || []).map((image) => ({...image})),
     };
     const effectiveKind = schedule?.kind || kind;
     const dialogKey = schedule?.id || 'new';
@@ -1487,7 +1572,7 @@ const openEventDialog = (schedule, kind, onSaved, handlers, prefill = null) => {
             element('span', {text: 'Zusatzinformationen (optional)'}),
             richTextEditor(draft, 'event-' + dialogKey, null, 'Zusatzinformationen zur Veranstaltung'),
         ]}),
-        collectionItemMediaEditor(draft, 'event-' + dialogKey),
+        buildEventImagesEditor(draft, dialogKey),
         element('label', {className: 'check-field', children: [visible, element('span', {text: 'Im Frontend sichtbar'})]}),
         element('label', {className: 'check-field event-help-option', children: [
             helpEnabled,
@@ -1510,6 +1595,13 @@ const openEventDialog = (schedule, kind, onSaved, handlers, prefill = null) => {
                 submit.disabled = false;
                 return;
             }
+            // Weitere Bilder brauchen ein Hauptbild: Wurde es geleert, rückt das erste weitere Bild nach.
+            if (!draft.mediaUrl && draft.images.length) {
+                const [main] = draft.images.splice(0, 1);
+                draft.mediaUrl = main.url;
+                draft.mediaAlt = main.alt;
+                draft.mediaSource = null;
+            }
             const payload = {
                 title: title.querySelector('input').value,
                 date: date.querySelector('input').value,
@@ -1518,6 +1610,7 @@ const openEventDialog = (schedule, kind, onSaved, handlers, prefill = null) => {
                 mediaUrl: draft.mediaUrl,
                 mediaAlt: draft.mediaAlt,
                 mediaSource: draft.mediaSource,
+                images: draft.images,
                 helpEnabled: helpEnabled.checked,
                 helpButtonLabel: helpLabelInput.value || null,
                 visible: visible.checked,

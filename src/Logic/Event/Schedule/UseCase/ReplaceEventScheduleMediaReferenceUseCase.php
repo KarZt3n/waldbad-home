@@ -20,10 +20,10 @@ readonly class ReplaceEventScheduleMediaReferenceUseCase
     {
         $changed = 0;
         foreach ($this->manager->all() as $schedule) {
-            if ($schedule->mediaUrl !== $url) {
+            if (!$schedule->referencesMedia($url)) {
                 continue;
             }
-            $this->manager->save($schedule->withMediaUrl($replacementUrl, $this->clock->now()));
+            $this->manager->save($schedule->withMediaReplaced($url, $replacementUrl, $this->clock->now()));
             ++$changed;
         }
 

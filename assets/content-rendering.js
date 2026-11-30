@@ -51,7 +51,27 @@ const eventScheduleToBlockShape = (item, showImages) => ({
     eventHelpEnabled: item.helpEnabled,
     eventHelpButtonLabel: item.helpButtonLabel,
     eventCallToActions: item.callToActions,
+    eventImages: showImages ? (item.images || []) : [],
 });
+// Öffnet das Bild beim Klick im Vollbild; die Lightbox wird erst beim ersten Öffnen geladen.
+// `index` darf eine Funktion sein, wenn sich das gezeigte Bild ändert (Slider).
+const zoomableImage = (image, images, index) => {
+    const button = element('button', {
+        className: 'zoomable-image',
+        attributes: {type: 'button', 'aria-label': image.alt ? `${image.alt} – im Vollbild öffnen` : 'Bild im Vollbild öffnen'},
+        children: [image],
+    });
+    button.addEventListener('click', async () => {
+        try {
+            const {openImageLightbox} = await import('./public/image-lightbox.js');
+            openImageLightbox(images, typeof index === 'function' ? index() : index);
+        } catch (error) {
+            toast(error.message, 'error');
+        }
+    });
+
+    return button;
+};
 const renderEventScheduleExtension = (kind, mode, extensionOptions, context) => {
     const container = element('section', {className: 'event-schedule-extension', attributes: {'aria-live': 'polite'}});
     const emptyMessage = mode === 'next'
@@ -81,6 +101,63 @@ const renderEventScheduleExtension = (kind, mode, extensionOptions, context) => 
     });
 
     return container;
+};
+// Hauptbild einer Veranstaltung mit mehreren Bildern: Pfeile links/rechts (auch Wischen) wechseln
+// das Bild, unten rechts steht „1 / 3 Bilder“, und die folgenden Bilder liegen wie ein Fächer
+// leicht gedreht dahinter. Ein Klick öffnet das aktuelle Bild im Vollbild.
+const eventImageSlider = (images, context) => {
+    let current = 0;
+    const image = contentImage(images[0].url, images[0].alt, context);
+    const zoom = zoomableImage(image, images, () => current);
+    const slider = element('div', {className: 'event-slider', children: [zoom]});
+    if (images.length < 2) return slider;
+
+    slider.classList.add('has-stack');
+    // Das erste Bild bleibt unsichtbar im Fluss und bestimmt die Höhe wie bei einem Einzelbild;
+    // das sichtbare Bild füllt diese Fläche, damit der Block beim Blättern nicht springt.
+    const sizer = contentImage(images[0].url, '', context);
+    sizer.className = 'event-slider-sizer';
+    sizer.setAttribute('aria-hidden', 'true');
+    image.removeAttribute('width');
+    image.removeAttribute('height');
+    image.classList.add('event-slider-current');
+    zoom.prepend(sizer);
+    const layers = [1, 2].slice(0, images.length - 1).map((depth) => element('div', {
+        className: `event-slider-layer depth-${depth}`,
+        attributes: {'aria-hidden': 'true'},
+        children: [element('img', {attributes: {alt: '', loading: 'lazy'}})],
+    }));
+    const count = element('span', {className: 'event-slider-count', attributes: {'aria-live': 'polite'}});
+    const arrow = (direction, text, label) => {
+        const button = element('button', {className: `event-slider-nav ${direction}`, text, attributes: {type: 'button', 'aria-label': label}});
+        button.addEventListener('click', () => show(current + (direction === 'next' ? 1 : -1)));
+        return button;
+    };
+    const show = (target) => {
+        current = (target + images.length) % images.length;
+        image.src = images[current].url;
+        image.alt = images[current].alt || '';
+        zoom.setAttribute('aria-label', images[current].alt ? `${images[current].alt} – im Vollbild öffnen` : 'Bild im Vollbild öffnen');
+        layers.forEach((layer, index) => {
+            layer.firstChild.src = images[(current + index + 1) % images.length].url;
+        });
+        count.textContent = `${current + 1} / ${images.length} Bilder`;
+    };
+    let touchStartX = null;
+    slider.addEventListener('touchstart', (event) => {
+        touchStartX = event.touches.length === 1 ? event.touches[0].clientX : null;
+    }, {passive: true});
+    slider.addEventListener('touchend', (event) => {
+        if (touchStartX === null) return;
+        const deltaX = event.changedTouches[0].clientX - touchStartX;
+        touchStartX = null;
+        if (Math.abs(deltaX) >= 50) show(deltaX < 0 ? current + 1 : current - 1);
+    });
+    slider.prepend(...layers);
+    slider.append(arrow('previous', '‹', 'Vorheriges Bild'), arrow('next', '›', 'Nächstes Bild'), count);
+    show(0);
+
+    return slider;
 };
 const renderActionButtons = (actions, context) => {
     const row = element('div', {className: 'content-action-row'});
@@ -312,8 +389,14 @@ const renderPublicBlock = (block, context = {visited: new Set(), pagesById: null
         const verticalAlignment = ['top', 'center', 'bottom'].includes(block.verticalAlignment) ? block.verticalAlignment : 'center';
         const textAlignment = ['left', 'center', 'right'].includes(block.textAlignment) ? block.textAlignment : 'left';
         const imageFit = ['cover', 'contain'].includes(block.imageFit) ? block.imageFit : 'cover';
-        const media = block.mediaUrl ? element('figure', {className: 'event-media', children: [
-            contentImage(block.mediaUrl, block.mediaAlt, context),
+        const additionalImages = block.mediaUrl && Array.isArray(block.eventImages)
+            ? block.eventImages.filter((image) => image?.url)
+            : [];
+        const lightboxImages = block.mediaUrl
+            ? [{url: block.mediaUrl, alt: block.mediaAlt || null}, ...additionalImages.map((image) => ({url: image.url, alt: image.alt || null}))]
+            : [];
+        const media = block.mediaUrl ? element('figure', {className: `event-media${lightboxImages.length > 1 ? ' has-stack' : ''}`, children: [
+            eventImageSlider(lightboxImages, context),
             ...(block.mediaSource ? [renderImageSource(block.mediaSource)] : []),
         ]}) : null;
         return element('article', {

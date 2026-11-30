@@ -5,6 +5,7 @@ namespace App\Logic\Event\Schedule\Dto;
 use App\Logic\Event\Schedule\Model\EventSchedule;
 use App\Logic\Event\Schedule\Model\EventScheduleActivity;
 use App\Logic\Event\Schedule\Model\EventScheduleCallToAction;
+use App\Logic\Event\Schedule\Model\EventScheduleImage;
 use App\Logic\Event\Schedule\Model\EventScheduleKind;
 
 readonly class EventScheduleResponse
@@ -12,6 +13,7 @@ readonly class EventScheduleResponse
     /**
      * @param list<EventScheduleActivity> $activities
      * @param list<EventScheduleCallToAction> $callToActions
+     * @param list<EventScheduleImage> $images
      */
     public function __construct(
         public string $id,
@@ -33,6 +35,7 @@ readonly class EventScheduleResponse
         public bool $visible,
         public array $activities,
         public array $callToActions,
+        public array $images,
         public \DateTimeImmutable $createdAt,
         public \DateTimeImmutable $updatedAt,
     ) {
@@ -60,6 +63,7 @@ readonly class EventScheduleResponse
             visible: $schedule->visible,
             activities: $schedule->activities,
             callToActions: $schedule->callToActions,
+            images: $schedule->images,
             createdAt: $schedule->createdAt,
             updatedAt: $schedule->updatedAt,
         );

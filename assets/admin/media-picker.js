@@ -33,24 +33,37 @@ const mediaDetailsRow = (...parts) => element('small', {text: parts.filter(Boole
 const MEDIA_FILE_TYPE_LABEL = (file) => (file.url.split('.').pop() || 'Datei').toUpperCase();
 
 const PICKER_TEXTS = {
-    image: {title: 'Bild auswählen', plural: 'Bildern', loading: 'Bilder werden geladen …', search: 'Bildname, Quelle oder Ordner suchen …', upload: 'Bild', none: 'Kein Bild entspricht der Suche.', empty: 'keine Bilder', region: 'Bilder'},
-    file: {title: 'Datei auswählen', plural: 'Dateien', loading: 'Dateien werden geladen …', search: 'Dateiname, Quelle oder Ordner suchen …', upload: 'Datei', none: 'Keine Datei entspricht der Suche.', empty: 'keine Dateien', region: 'Dateien'},
+    image: {title: 'Bild auswählen', titleMultiple: 'Bilder auswählen', plural: 'Bildern', loading: 'Bilder werden geladen …', search: 'Bildname, Quelle oder Ordner suchen …', upload: 'Bild', uploadMultiple: 'Bilder', none: 'Kein Bild entspricht der Suche.', empty: 'keine Bilder', region: 'Bilder'},
+    file: {title: 'Datei auswählen', titleMultiple: 'Dateien auswählen', plural: 'Dateien', loading: 'Dateien werden geladen …', search: 'Dateiname, Quelle oder Ordner suchen …', upload: 'Datei', uploadMultiple: 'Dateien', none: 'Keine Datei entspricht der Suche.', empty: 'keine Dateien', region: 'Dateien'},
 };
 
 /**
  * Mediathek-Overlay mit Ordnerbaum. `kind` = `image` zeigt nur Bilder, `file` alle Dateien.
  * `onSelect(file)` übernimmt die Auswahl; `getUploadSource` liefert für den Upload die im
- * Content-Formular gepflegte Bildquelle.
+ * Content-Formular gepflegte Bildquelle. Mit `multiple` lassen sich mehrere Einträge (auch über
+ * Ordner hinweg) markieren bzw. mehrere Dateien auf einmal hochladen; `onSelect` erhält dann
+ * eine Liste in Auswahlreihenfolge.
  */
-const openMediaPicker = async ({kind, onSelect, getUploadSource = null}) => {
+const openMediaPicker = async ({kind, onSelect, getUploadSource = null, multiple = false}) => {
     const texts = PICKER_TEXTS[kind];
     const imagesOnly = kind === 'image';
     const editable = canEditModule('media_library');
-    const dialog = mediaPickerDialog('Mediathek', texts.title);
+    const dialog = mediaPickerDialog('Mediathek', multiple ? texts.titleMultiple : texts.title);
     dialog.classList.add('media-picker-dialog');
+    const selection = new Map();
+    const confirmSelection = element('button', {className: 'button', text: 'Auswahl übernehmen', attributes: {type: 'button'}});
+    const updateConfirmSelection = () => {
+        confirmSelection.disabled = selection.size === 0;
+        confirmSelection.textContent = selection.size ? `${selection.size} übernehmen` : 'Auswahl übernehmen';
+    };
+    confirmSelection.addEventListener('click', () => {
+        dialog.close();
+        onSelect([...selection.values()]);
+    });
+    updateConfirmSelection();
     const chooseImage = (image) => {
         dialog.close();
-        onSelect(image);
+        onSelect(multiple ? [image] : image);
     };
 
     let folder = 'media';
@@ -74,36 +87,45 @@ const openMediaPicker = async ({kind, onSelect, getUploadSource = null}) => {
     });
     const recurseToggle = element('label', {className: 'check-field', children: [recursive, element('span', {text: 'Unterordner einbeziehen'})]});
 
-    const uploadButton = element('button', {className: 'button', text: editable ? `＋ ${texts.upload} hier hochladen` : `${texts.upload} hochladen`, attributes: {type: 'button'}});
+    const uploadLabel = multiple ? texts.uploadMultiple : texts.upload;
+    const uploadButton = element('button', {className: 'button', text: editable ? `＋ ${uploadLabel} hier hochladen` : `${uploadLabel} hochladen`, attributes: {type: 'button'}});
     // Ohne Mediathek-Recht gibt es nur den Bild-Upload nach /uploads/media.
     uploadButton.hidden = !editable && !imagesOnly;
     // Bildquelle aus dem aufrufenden Formular mitliefern, damit sie wie beim bisherigen
     // Formular-Upload direkt in der Medienbibliothek landet.
     const uploadSource = () => (typeof getUploadSource === 'function' ? getUploadSource() : '') ?? '';
-    uploadButton.addEventListener('click', async () => {
-        const [file] = await pickFiles(imagesOnly ? ACCEPTED_IMAGE_TYPES : ACCEPTED_FILE_TYPES);
-        if (!file) return;
-        uploadButton.disabled = true;
+    const uploadFile = (file) => {
         const body = new FormData();
-        try {
-            let stored;
-            if (editable) {
-                body.append('folder', folder);
-                body.append('source', uploadSource());
-                body.append('file', file);
-                stored = await request('/api/admin/v1/media-library', {method: 'POST', body});
-            } else {
-                body.append('image', file);
-                body.append('source', uploadSource());
-                stored = await request('/api/admin/v1/media/images', {method: 'POST', body});
-            }
-            dialog.close();
-            toast(`„${stored.originalName}“ wurde hochgeladen.`);
-            onSelect(stored);
-        } catch (error) {
-            toast(error.message, 'error');
-            uploadButton.disabled = false;
+        if (editable) {
+            body.append('folder', folder);
+            body.append('source', uploadSource());
+            body.append('file', file);
+            return request('/api/admin/v1/media-library', {method: 'POST', body});
         }
+        body.append('image', file);
+        body.append('source', uploadSource());
+        return request('/api/admin/v1/media/images', {method: 'POST', body});
+    };
+    uploadButton.addEventListener('click', async () => {
+        const picked = await pickFiles(imagesOnly ? ACCEPTED_IMAGE_TYPES : ACCEPTED_FILE_TYPES, multiple);
+        if (!picked.length) return;
+        uploadButton.disabled = true;
+        const uploaded = [];
+        for (const [index, file] of picked.entries()) {
+            if (picked.length > 1) uploadButton.textContent = `Lade hoch … ${index + 1} / ${picked.length}`;
+            try {
+                uploaded.push(await uploadFile(file));
+            } catch (error) {
+                toast(`${file.name}: ${error.message}`, 'error');
+            }
+        }
+        uploadButton.textContent = editable ? `＋ ${uploadLabel} hier hochladen` : `${uploadLabel} hochladen`;
+        uploadButton.disabled = false;
+        if (!uploaded.length) return;
+        dialog.close();
+        toast(uploaded.length === 1 ? `„${uploaded[0].originalName}“ wurde hochgeladen.` : `${uploaded.length} Dateien wurden hochgeladen.`);
+        // Bereits markierte Einträge bleiben Teil der Auswahl, die neuen Uploads kommen dahinter.
+        onSelect(multiple ? [...selection.values(), ...uploaded] : uploaded[0]);
     });
 
     /*
@@ -157,7 +179,7 @@ const openMediaPicker = async ({kind, onSelect, getUploadSource = null}) => {
         input.focus();
     };
 
-    const headerActions = element('div', {className: 'media-picker-header-actions', children: [uploadButton]});
+    const headerActions = element('div', {className: 'media-picker-header-actions', children: [...(multiple ? [confirmSelection] : []), uploadButton]});
     if (editable) {
         const createFolderButton = element('button', {className: 'secondary-button', text: 'Unterordner …', attributes: {type: 'button'}});
         createFolderButton.addEventListener('click', () => openCreateFolderDialog(folder));
@@ -182,9 +204,26 @@ const openMediaPicker = async ({kind, onSelect, getUploadSource = null}) => {
 
     const imageCard = (image) => {
         const choose = element('button', {className: 'secondary-button full', text: 'Auswählen', attributes: {type: 'button'}});
-        choose.addEventListener('click', () => chooseImage(image));
+        const card = element('article', {className: 'media-card'});
+        if (multiple) {
+            const renderSelected = () => {
+                const selected = selection.has(image.url);
+                card.classList.toggle('selected', selected);
+                choose.textContent = selected ? '✓ Ausgewählt' : 'Auswählen';
+                choose.setAttribute('aria-pressed', String(selected));
+            };
+            choose.addEventListener('click', () => {
+                if (selection.has(image.url)) selection.delete(image.url);
+                else selection.set(image.url, image);
+                renderSelected();
+                updateConfirmSelection();
+            });
+            renderSelected();
+        } else {
+            choose.addEventListener('click', () => chooseImage(image));
+        }
 
-        return element('article', {className: 'media-card', children: [
+        card.append(...[
             element('div', {className: 'media-card-preview', children: [image.isImage
                 ? element('img', {attributes: {src: image.url, alt: '', loading: 'lazy'}})
                 : element('span', {className: 'media-file-type', text: MEDIA_FILE_TYPE_LABEL(image)})]}),
@@ -193,7 +232,9 @@ const openMediaPicker = async ({kind, onSelect, getUploadSource = null}) => {
             ...(includeSubfolders ? [mediaDetailsRow(`📁 ${folderLabel(image.folder)}`)] : []),
             ...(image.source ? [element('small', {className: 'media-card-source', text: `Quelle: ${image.source}`})] : []),
             choose,
-        ]});
+        ]);
+
+        return card;
     };
 
     const renderContent = () => {
@@ -277,7 +318,10 @@ const openMediaPicker = async ({kind, onSelect, getUploadSource = null}) => {
 
 const openImagePicker = (onSelect, {getUploadSource = null} = {}) => openMediaPicker({kind: 'image', onSelect, getUploadSource});
 
+// Mehrfachauswahl bzw. -upload von Bildern, z. B. für die weiteren Bilder einer Veranstaltung.
+const openImagesPicker = (onSelect) => openMediaPicker({kind: 'image', onSelect, multiple: true});
+
 // Dateiauswahl für Linkziele wie den Handlungsaufruf — gleiches Overlay, aber alle Dateitypen.
 const openMediaFilePicker = (onSelect) => openMediaPicker({kind: 'file', onSelect});
 
-export {openImagePicker, openMediaFilePicker};
+export {openImagePicker, openImagesPicker, openMediaFilePicker};

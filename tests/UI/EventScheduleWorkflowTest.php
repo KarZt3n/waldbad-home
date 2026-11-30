@@ -2,6 +2,7 @@
 
 namespace App\Tests\UI;
 
+use App\Logic\Event\Schedule\UseCase\ReplaceEventScheduleMediaReferenceUseCase;
 use App\Logic\IdentityAccess\User\Dto\CreateUserRequest;
 use App\Logic\IdentityAccess\User\Model\CmsModule;
 use App\Logic\IdentityAccess\User\Model\ModuleAccess;
@@ -159,6 +160,53 @@ final class EventScheduleWorkflowTest extends WebTestCase
 
         $this->client->request('GET', '/api/public/v1/events?kind=event&period=forever');
         self::assertResponseStatusCodeSame(400);
+    }
+
+    public function testEventKeepsMainImageAndAdditionalImages(): void
+    {
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->loginAsAdmin()];
+        $date = (new \DateTimeImmutable())->format('Y').'-07-01';
+        $payload = [
+            'kind' => 'event', 'title' => 'Sommerfest', 'date' => $date, 'time' => '10:00', 'content' => '',
+            'mediaUrl' => '/uploads/media/main.jpg', 'mediaAlt' => 'Festplatz',
+            'helpEnabled' => false, 'helpButtonLabel' => null, 'visible' => true, 'activities' => [], 'callToActions' => [],
+            'images' => [
+                ['url' => '/uploads/media/a.jpg', 'alt' => 'Rutsche'],
+                ['url' => '/uploads/media/b.jpg', 'alt' => null],
+            ],
+        ];
+
+        $this->client->jsonRequest('POST', '/api/admin/v1/events', [...$payload, 'mediaUrl' => null], $headers);
+        self::assertResponseStatusCodeSame(422);
+
+        $this->client->jsonRequest('POST', '/api/admin/v1/events', $payload, $headers);
+        self::assertResponseStatusCodeSame(201);
+        $created = $this->responseData();
+        $scheduleId = $created['id'];
+        self::assertIsString($scheduleId);
+        self::assertSame([
+            ['url' => '/uploads/media/a.jpg', 'alt' => 'Rutsche'],
+            ['url' => '/uploads/media/b.jpg', 'alt' => null],
+        ], $created['images']);
+
+        $this->client->jsonRequest('PUT', '/api/admin/v1/events/'.$scheduleId, [...$payload, 'images' => [
+            ['url' => '/uploads/media/b.jpg', 'alt' => 'Becken'],
+            ['url' => '/uploads/media/a.jpg', 'alt' => 'Rutsche'],
+        ]], $headers);
+        self::assertResponseIsSuccessful();
+
+        $replace = self::getContainer()->get(ReplaceEventScheduleMediaReferenceUseCase::class);
+        self::assertInstanceOf(ReplaceEventScheduleMediaReferenceUseCase::class, $replace);
+        self::assertSame(1, $replace->execute('/uploads/media/main.jpg', null));
+
+        $this->client->request('GET', '/api/public/v1/events?kind=event');
+        self::assertResponseIsSuccessful();
+        $items = $this->responseData()['items'];
+        self::assertIsArray($items);
+        self::assertIsArray($items[0]);
+        self::assertSame('/uploads/media/b.jpg', $items[0]['mediaUrl']);
+        self::assertSame('Becken', $items[0]['mediaAlt']);
+        self::assertSame([['url' => '/uploads/media/a.jpg', 'alt' => 'Rutsche']], $items[0]['images']);
     }
 
     public function testHelperSignUpNotifiesConfiguredRecipientsOnce(): void

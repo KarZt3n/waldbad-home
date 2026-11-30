@@ -6,9 +6,12 @@ use App\Logic\Common\Exception\BusinessRuleViolationException;
 
 readonly class EventSchedule
 {
+    public const int MAX_IMAGES = 30;
+
     /**
      * @param list<EventScheduleActivity> $activities
      * @param list<EventScheduleCallToAction> $callToActions
+     * @param list<EventScheduleImage> $images weitere Bilder unter dem Hauptbild (`mediaUrl`)
      */
     public function __construct(
         public string $id,
@@ -30,6 +33,7 @@ readonly class EventSchedule
         public bool $visible,
         public array $activities,
         public array $callToActions,
+        public array $images,
         public \DateTimeImmutable $createdAt,
         public \DateTimeImmutable $updatedAt,
     ) {
@@ -56,11 +60,18 @@ readonly class EventSchedule
         if (count($activityIds) !== count(array_unique($activityIds))) {
             throw new BusinessRuleViolationException('Eine Aktivität darf einer Veranstaltung nur einmal zugeordnet werden.');
         }
+        if ($this->images !== [] && $this->mediaUrl === null) {
+            throw new BusinessRuleViolationException('Weitere Bilder setzen ein Hauptbild voraus.');
+        }
+        if (count($this->images) > self::MAX_IMAGES) {
+            throw new BusinessRuleViolationException(sprintf('Eine Veranstaltung darf höchstens %d weitere Bilder haben.', self::MAX_IMAGES));
+        }
     }
 
     /**
      * @param list<EventScheduleActivity> $activities
      * @param list<EventScheduleCallToAction> $callToActions
+     * @param list<EventScheduleImage> $images
      */
     public function revise(
         string $title,
@@ -80,6 +91,7 @@ readonly class EventSchedule
         bool $visible,
         array $activities,
         array $callToActions,
+        array $images,
         \DateTimeImmutable $updatedAt,
     ): self {
         return new self(
@@ -102,24 +114,67 @@ readonly class EventSchedule
             visible: $visible,
             activities: $activities,
             callToActions: $callToActions,
+            images: $images,
             createdAt: $this->createdAt,
             updatedAt: $updatedAt,
         );
     }
 
-    /**
-     * Ersetzt das Bild; ohne Ersatz entfallen auch Alternativtext und Bildquelle.
-     */
-    public function withMediaUrl(?string $mediaUrl, \DateTimeImmutable $updatedAt): self
+    public function referencesMedia(string $url): bool
     {
+        if ($this->mediaUrl === $url) {
+            return true;
+        }
+        foreach ($this->images as $image) {
+            if ($image->url === $url) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Ersetzt alle Verweise auf $url (Hauptbild und weitere Bilder); `null` entfernt sie. Entfällt
+     * das Hauptbild, rückt das erste weitere Bild nach, damit die Galerie nicht ohne Hauptbild bleibt.
+     * Ohne Hauptbild entfallen auch Alternativtext und Bildquelle.
+     */
+    public function withMediaReplaced(string $url, ?string $replacementUrl, \DateTimeImmutable $updatedAt): self
+    {
+        $images = [];
+        foreach ($this->images as $image) {
+            if ($image->url !== $url) {
+                $images[] = $image;
+            } elseif ($replacementUrl !== null) {
+                $images[] = $image->withUrl($replacementUrl);
+            }
+        }
+
+        $mediaUrl = $this->mediaUrl;
+        $mediaAlt = $this->mediaAlt;
+        $mediaSource = $this->mediaSource;
+        if ($mediaUrl === $url) {
+            $mediaUrl = $replacementUrl;
+            if ($mediaUrl === null && $images !== []) {
+                $promoted = array_shift($images);
+                $mediaUrl = $promoted->url;
+                $mediaAlt = $promoted->alt;
+                $mediaSource = null;
+            }
+        }
+        if ($mediaUrl === null) {
+            $mediaAlt = null;
+            $mediaSource = null;
+        }
+
         return $this->revise(
             title: $this->title,
             date: $this->date,
             time: $this->time,
             content: $this->content,
             mediaUrl: $mediaUrl,
-            mediaAlt: $mediaUrl === null ? null : $this->mediaAlt,
-            mediaSource: $mediaUrl === null ? null : $this->mediaSource,
+            mediaAlt: $mediaAlt,
+            mediaSource: $mediaSource,
             layout: $this->layout,
             imageWidthPercent: $this->imageWidthPercent,
             verticalAlignment: $this->verticalAlignment,
@@ -130,6 +185,11 @@ readonly class EventSchedule
             visible: $this->visible,
             activities: $this->activities,
             callToActions: $this->callToActions,
+            images: array_map(
+                static fn (EventScheduleImage $image, int $position): EventScheduleImage => $image->withPosition($position),
+                $images,
+                array_keys($images),
+            ),
             updatedAt: $updatedAt,
         );
     }

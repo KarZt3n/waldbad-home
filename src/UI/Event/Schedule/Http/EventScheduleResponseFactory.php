@@ -5,6 +5,7 @@ namespace App\UI\Event\Schedule\Http;
 use App\Logic\Event\Schedule\Dto\EventScheduleResponse;
 use App\Logic\Event\Schedule\Model\EventScheduleActivity;
 use App\Logic\Event\Schedule\Model\EventScheduleCallToAction;
+use App\Logic\Event\Schedule\Model\EventScheduleImage;
 
 readonly class EventScheduleResponseFactory
 {
@@ -48,6 +49,13 @@ readonly class EventScheduleResponseFactory
                     'pageId' => $action->pageId,
                 ],
                 $schedule->callToActions,
+            ),
+            'images' => array_map(
+                static fn (EventScheduleImage $image): array => [
+                    'url' => $image->url,
+                    'alt' => $image->alt,
+                ],
+                $schedule->images,
             ),
             'createdAt' => $schedule->createdAt->format(\DateTimeInterface::ATOM),
             'updatedAt' => $schedule->updatedAt->format(\DateTimeInterface::ATOM),

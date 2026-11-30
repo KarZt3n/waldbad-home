@@ -685,6 +685,15 @@ button.member-link-badge.is-linked:hover { border-color: var(--forest-800); back
 .activity-count-button { padding: 0; border: 0; color: var(--forest-800); background: #f2f8f4; font: inherit; font-size: 1.25rem; font-weight: 800; cursor: pointer; }
 .activity-count-button:hover { background: var(--lime-400); }
 .activity-count-button:focus-visible { position: relative; outline: 2px solid var(--forest-700); outline-offset: -2px; }
+.event-images-editor { display: grid; gap: 1rem; }
+.event-image-editor-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .8rem; margin: .8rem 0; }
+.event-image-editor-list:empty { display: none; }
+.event-image-editor-item { display: grid; gap: .5rem; margin: 0; padding: .6rem; border: 1px solid var(--line); border-radius: .8rem; background: #f8fbf9; }
+.event-image-editor-item img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: .5rem; background: #e8efe9; }
+.event-image-editor-item figcaption { display: grid; gap: .5rem; }
+.event-image-editor-item input { width: 100%; }
+.event-image-editor-tools { display: flex; gap: .35rem; justify-content: space-between; }
+.media-picker-dialog .media-card.selected { outline: 3px solid var(--forest-700, #246b49); outline-offset: -3px; }
 .event-call-action-editor-list { display: grid; gap: .8rem; margin: .8rem 0; }
 .event-call-action-editor-row { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(10rem, .65fr) minmax(14rem, 1fr) auto; gap: .75rem; align-items: end; padding: .9rem; border: 1px solid var(--line); border-radius: .8rem; background: #f8fbf9; }
 .event-call-action-editor-row input,

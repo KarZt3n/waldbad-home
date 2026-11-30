@@ -10,7 +10,7 @@ use App\Logic\Media\Library\MediaUsageSourceInterface;
 use App\Logic\Media\Library\Model\MediaUsage;
 use App\Logic\Media\Library\Model\MediaUsageArea;
 
-/** Adapter auf die Bilder der Veranstaltungen und Arbeitseinsätze. */
+/** Adapter auf die Bilder (Hauptbild und weitere Bilder) der Veranstaltungen und Arbeitseinsätze. */
 readonly class EventScheduleMediaUsageSource implements MediaUsageSourceInterface
 {
     public function __construct(
@@ -25,6 +25,9 @@ readonly class EventScheduleMediaUsageSource implements MediaUsageSourceInterfac
         foreach ($this->query->execute() as $schedule) {
             if ($schedule->mediaUrl !== null) {
                 $usages[] = $this->usage($schedule, $schedule->mediaUrl);
+            }
+            foreach ($schedule->images as $image) {
+                $usages[] = $this->usage($schedule, $image->url);
             }
         }
 

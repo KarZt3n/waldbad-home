@@ -5,9 +5,11 @@ namespace App\Data\Event\Schedule\Mapper;
 use App\Data\Event\Schedule\Entity\EventScheduleActivityEntity;
 use App\Data\Event\Schedule\Entity\EventScheduleCallToActionEntity;
 use App\Data\Event\Schedule\Entity\EventScheduleEntity;
+use App\Data\Event\Schedule\Entity\EventScheduleImageEntity;
 use App\Logic\Event\Schedule\Model\EventSchedule;
 use App\Logic\Event\Schedule\Model\EventScheduleActivity;
 use App\Logic\Event\Schedule\Model\EventScheduleCallToAction;
+use App\Logic\Event\Schedule\Model\EventScheduleImage;
 use App\Logic\Event\Schedule\Model\EventScheduleKind;
 
 readonly class EventScheduleMapper
@@ -56,6 +58,15 @@ readonly class EventScheduleMapper
                 ),
                 $entity->getCallToActions(),
             ),
+            images: array_map(
+                static fn (EventScheduleImageEntity $image): EventScheduleImage => new EventScheduleImage(
+                    id: $image->getId(),
+                    position: $image->getPosition(),
+                    url: $image->getUrl(),
+                    alt: $image->getAlt(),
+                ),
+                $entity->getImages(),
+            ),
             createdAt: $entity->getCreatedAt(),
             updatedAt: $entity->getUpdatedAt(),
         );
@@ -86,6 +97,7 @@ readonly class EventScheduleMapper
         );
         $entity->replaceActivities($this->activityEntities($schedule, $entity));
         $entity->replaceCallToActions($this->callToActionEntities($schedule, $entity));
+        $entity->replaceImages($this->imageEntities($schedule, $entity));
 
         return $entity;
     }
@@ -112,6 +124,7 @@ readonly class EventScheduleMapper
         );
         $entity->replaceActivities($this->activityEntities($schedule, $entity));
         $entity->replaceCallToActions($this->callToActionEntities($schedule, $entity));
+        $entity->replaceImages($this->imageEntities($schedule, $entity));
     }
 
     /** @return list<EventScheduleActivityEntity> */
@@ -148,5 +161,33 @@ readonly class EventScheduleMapper
             ),
             $schedule->callToActions,
         );
+    }
+
+    /** @return list<EventScheduleImageEntity> */
+    private function imageEntities(EventSchedule $schedule, EventScheduleEntity $entity): array
+    {
+        $existing = [];
+        foreach ($entity->getImages() as $image) {
+            $existing[$image->getId()] = $image;
+        }
+
+        $images = [];
+        foreach ($schedule->images as $image) {
+            $current = $existing[$image->id] ?? null;
+            if ($current === null) {
+                $images[] = new EventScheduleImageEntity(
+                    id: $image->id,
+                    schedule: $entity,
+                    position: $image->position,
+                    url: $image->url,
+                    alt: $image->alt,
+                );
+                continue;
+            }
+            $current->update(position: $image->position, url: $image->url, alt: $image->alt);
+            $images[] = $current;
+        }
+
+        return $images;
     }
 }

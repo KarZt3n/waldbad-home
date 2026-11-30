@@ -35,6 +35,7 @@ readonly class UpdateEventScheduleUseCase
             visible: $request->visible,
             activities: $request->activities,
             callToActions: $request->callToActions,
+            images: $request->images,
             updatedAt: $this->clock->now(),
         );
 

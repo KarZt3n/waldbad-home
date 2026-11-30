@@ -48,7 +48,7 @@ final class ImportEventContentBlocksUseCaseTest extends TestCase
             id: 'event-2', kind: EventScheduleKind::Event, title: 'Bereits importiert', date: '2026-02-01', time: '10:00',
             content: '', mediaUrl: null, mediaAlt: null, mediaSource: null, layout: null, imageWidthPercent: null,
             verticalAlignment: null, textAlignment: null, imageFit: null, helpEnabled: false, helpButtonLabel: null,
-            visible: true, activities: [], callToActions: [], createdAt: $now, updatedAt: $now,
+            visible: true, activities: [], callToActions: [], images: [], createdAt: $now, updatedAt: $now,
         );
         $scheduleManager = $this->createMock(EventScheduleManagerInterface::class);
         $scheduleManager->method('all')->willReturn([$existingSchedule]);
