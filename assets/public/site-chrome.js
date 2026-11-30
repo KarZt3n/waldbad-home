@@ -27,6 +27,13 @@ const buildSiteHeader = (navigationTree, activeSlug, extraChildren = []) => {
     headerListeners.abort();
     headerListeners = new AbortController();
     const {signal} = headerListeners;
+    const closeSubmenus = (shouldClose = () => true) => {
+        document.querySelectorAll('.main-nav-item.submenu-open').forEach((item) => {
+            if (!shouldClose(item)) return;
+            item.classList.remove('submenu-open');
+            item.querySelector(':scope > .submenu-toggle')?.setAttribute('aria-expanded', 'false');
+        });
+    };
     const renderNavigationItem = (item, nested = false) => {
         const active = treeContainsSlug(item, activeSlug);
         const link = element('a', {
@@ -52,8 +59,13 @@ const buildSiteHeader = (navigationTree, activeSlug, extraChildren = []) => {
             ],
         });
         toggle.addEventListener('click', () => {
-            const open = container.classList.toggle('submenu-open');
+            const open = !container.classList.contains('submenu-open');
+            // Nur ein Zweig ist offen: andere Untermenüs außerhalb dieses Zweigs schließen.
+            closeSubmenus((item) => !item.contains(container));
+            container.classList.toggle('submenu-open', open);
             toggle.setAttribute('aria-expanded', String(open));
+            // Der fokussierte Pfeil hielte das Menü per :focus-within offen, auch nach dem Zuklappen.
+            if (!open) toggle.blur();
         });
 
         return container;
@@ -118,9 +130,23 @@ const buildSiteHeader = (navigationTree, activeSlug, extraChildren = []) => {
     });
     document.addEventListener('click', (event) => {
         if (header.classList.contains('nav-open') && !header.contains(event.target)) closeNav();
+        // Klick ins Leere (außerhalb des geöffneten Menüpunkts) klappt offene Untermenüs zu; der
+        // Fokus verlässt den Pfeil, damit :focus-within das Menü nicht weiter offen hält.
+        closeSubmenus((item) => !item.contains(event.target));
+        const focused = document.activeElement;
+        if (focused instanceof HTMLElement && focused.closest('.main-nav-item.has-children') && !focused.closest('.main-nav-item.has-children').contains(event.target)) {
+            focused.blur();
+        }
     }, {signal});
     document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && header.classList.contains('nav-open')) closeNav();
+        if (event.key !== 'Escape') return;
+        if (document.querySelector('.main-nav-item.submenu-open')) {
+            const openToggle = document.querySelector('.main-nav-item.submenu-open > .submenu-toggle');
+            closeSubmenus();
+            if (openToggle instanceof HTMLElement) openToggle.blur();
+            return;
+        }
+        if (header.classList.contains('nav-open')) closeNav();
     }, {signal});
 
     return header;

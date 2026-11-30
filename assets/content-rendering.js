@@ -455,7 +455,7 @@ const renderPublicBlock = (block, context = {visited: new Set(), pagesById: null
     if (block.type === 'image_text') {
         const copy = element('div', {className: 'image-text-copy'});
         copy.innerHTML = block.content;
-        const imageWidth = Number.isInteger(block.imageWidthPercent) ? block.imageWidthPercent : 50;
+        const imageWidth = Number.isInteger(block.imageWidthPercent) ? block.imageWidthPercent : 40;
         const verticalAlignment = block.verticalAlignment || 'center';
         const textAlignment = block.textAlignment || 'left';
         const imageFit = block.imageFit || 'cover';
