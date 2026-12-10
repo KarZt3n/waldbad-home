@@ -20,7 +20,6 @@ use App\Logic\Membership\MemberAccess\Exception\InvalidMemberAccessTokenExceptio
 use App\Logic\Membership\MemberAccess\Manager\MemberAccessTokenManagerInterface;
 use App\Logic\Membership\MemberAccess\Dto\WorkAssignmentCreditResponse;
 use App\Logic\Membership\MemberAccess\Model\MemberAccessToken;
-use App\Logic\Membership\MemberAccess\Service\MemberAccessPasswordHasher;
 use App\Logic\Membership\MemberAccess\Service\MemberPayerGroupResolver;
 use App\Logic\Membership\Cancellation\Manager\MemberCancellationManagerInterface;
 use App\Logic\Membership\MemberAccess\Service\WorkAssignmentCreditCalculator;
@@ -46,9 +45,7 @@ use Symfony\Component\Mailer\MailerInterface;
 
 final class SendMemberMessageUseCaseTest extends TestCase
 {
-    private const string PASSWORD = 'aB3x9';
-
-    public function testSavesTheMessageForAMemberReachableThroughTheToken(): void
+    public function testSavesTheMessageForAMemberReachableThroughTheSession(): void
     {
         $resolveSession = new ResolveMemberAccessSessionUseCase(
             $this->tokenManager(),
@@ -56,7 +53,6 @@ final class SendMemberMessageUseCaseTest extends TestCase
             $this->createStub(ContributionRateManagerInterface::class),
             $this->contributionRateSettingsManager(),
             $this->workAssignmentCreditCalculator(),
-            new MemberAccessPasswordHasher(),
             $this->clock(),
             new MemberPayerGroupResolver($this->createStub(MemberManagerInterface::class)),
             $this->createStub(MemberCancellationManagerInterface::class),
@@ -83,16 +79,16 @@ final class SendMemberMessageUseCaseTest extends TestCase
             $this->createStub(MembershipAdminLinkBuilderInterface::class),
         );
 
-        $response = $useCase->execute('raw-token', self::PASSWORD, 'member-1', 'Meine Adresse hat sich geändert.');
+        $response = $useCase->execute('raw-session', 'member-1', 'Meine Adresse hat sich geändert.');
 
         self::assertSame('member-1', $response->memberId);
     }
 
     /**
-     * Der Token bestätigt nur den Zugriff auf die E-Mail-Adresse, nicht automatisch auf jedes
+     * Die Anmeldung bestätigt nur den Zugriff auf die E-Mail-Adresse, nicht automatisch auf jedes
      * einzelne Mitglied dahinter — eine fremde `memberId` wird abgelehnt.
      */
-    public function testRejectsAMemberIdNotReachableThroughTheToken(): void
+    public function testRejectsAMemberIdNotReachableThroughTheSession(): void
     {
         $resolveSession = new ResolveMemberAccessSessionUseCase(
             $this->tokenManager(),
@@ -100,7 +96,6 @@ final class SendMemberMessageUseCaseTest extends TestCase
             $this->createStub(ContributionRateManagerInterface::class),
             $this->contributionRateSettingsManager(),
             $this->workAssignmentCreditCalculator(),
-            new MemberAccessPasswordHasher(),
             $this->clock(),
             new MemberPayerGroupResolver($this->createStub(MemberManagerInterface::class)),
             $this->createStub(MemberCancellationManagerInterface::class),
@@ -119,19 +114,20 @@ final class SendMemberMessageUseCaseTest extends TestCase
         );
 
         $this->expectException(InvalidMemberAccessTokenException::class);
-        $useCase->execute('raw-token', self::PASSWORD, 'someone-elses-member-id', 'Text');
+        $useCase->execute('raw-session', 'someone-elses-member-id', 'Text');
     }
 
     private function tokenManager(): MemberAccessTokenManagerInterface
     {
         $tokens = $this->createStub(MemberAccessTokenManagerInterface::class);
-        $tokens->method('findByHash')->willReturn(new MemberAccessToken(
+        $tokens->method('findBySessionHash')->willReturn(new MemberAccessToken(
             'token-1',
             'erika@example.test',
             hash('sha256', 'raw-token'),
             new \DateTimeImmutable('2026-06-01T10:05:00+02:00'),
             'Bad-001',
-            password_hash(self::PASSWORD, PASSWORD_DEFAULT),
+            'code-hash',
+            sessionHash: hash('sha256', 'raw-session'),
         ));
 
         return $tokens;

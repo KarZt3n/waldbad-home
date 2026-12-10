@@ -19,9 +19,29 @@ readonly class MemberAccessTokenManager implements MemberAccessTokenManagerInter
         return $this->provider->findByHash($tokenHash);
     }
 
+    public function findBySessionHash(string $sessionHash): ?MemberAccessToken
+    {
+        return $this->provider->findBySessionHash($sessionHash);
+    }
+
     public function save(MemberAccessToken $token): MemberAccessToken
     {
         return $this->processor->save($token);
+    }
+
+    public function authenticate(string $id, string $sessionHash, \DateTimeImmutable $expiresAt): bool
+    {
+        return $this->processor->authenticate($id, $sessionHash, $expiresAt);
+    }
+
+    public function delete(string $id): void
+    {
+        $this->processor->delete($id);
+    }
+
+    public function recordFailedAttempt(string $id): void
+    {
+        $this->processor->recordFailedAttempt($id);
     }
 
     public function reassignHousehold(string $fromPrimaryMemberNumber, string $toPrimaryMemberNumber): void

@@ -1,14 +1,17 @@
-// „Meine Mitgliedschaft“: eigenständige Ansicht unter `/meine-mitgliedschaft`. Ohne `?token=` das
-// Anfrageformular (`renderMemberAccessRequestForm`), mit Token (Link aus der Zugangsmail) die
-// Passwortabfrage (`renderMemberSelfServicePasswordGate`) vor den Mitgliedsdaten
-// (`renderMemberSelfServiceData`). Das Anfrageformular gibt es zusätzlich als Seitenerweiterung
-// (`member_self_service`, siehe `renderMemberSelfServiceExtension`) für eine im CMS gestaltete Seite.
+// „Meine Mitgliedschaft“ in zwei Teilen, jeweils als Seitenerweiterung für eine im CMS gestaltete
+// Seite oder unter einer festen Route, solange es keine solche Seite gibt:
+// - Anmeldung (`member_self_service`, `/meine-mitgliedschaft`): Anfrageformular und Eingabe des Codes
+//   aus der Mail im selben Tab, danach Weiterleitung zu den Mitgliedsdaten.
+// - Mitgliedsdaten (`member_account`, `/meine-mitgliedschaft/daten`): die Daten der angemeldeten
+//   Sitzung (httpOnly-Cookie) mit Bearbeiten, Nachricht, Kündigung und Abmelden.
 
 import {
     app, contributionAge, element, field, fieldRow, FAMILY_ROLE_LABELS, formatDateDE, formatEuro, formMessage, MEMBER_FUNCTION_LABELS,
     PAYMENT_INTERVAL_LABELS, PAYMENT_METHOD_LABELS, request, SALUTATION_LABELS, toast,
 } from '../core.js';
-import {buildMemberAccessNav, buildSiteFooter, buildSiteHeader, buildSocialMediaBar, MEMBER_ACCESS_PATH, memberAccessHref} from './site-chrome.js';
+import {
+    buildMemberAccessNav, buildSiteFooter, buildSiteHeader, buildSocialMediaBar, MEMBER_ACCESS_PATH, MEMBER_ACCOUNT_PATH, memberAccessHref, memberAccountHref,
+} from './site-chrome.js';
 
 // E-Mail-Einwilligung vorerst nicht anzeigen (Umschalter im Bearbeiten-Dialog und Zeile in den
 // Kontaktdaten). Code, API und Bestätigungsseite bleiben erhalten — zum Einblenden auf `true` setzen.
@@ -125,7 +128,7 @@ const renderMemberSelfServiceTotal = (members, validFrom, workAssignmentCredit) 
  * Overlay, um Vor-/Nachname, Anschrift und Kontaktdaten eines Haushaltsmitglieds selbst zu pflegen
  * (siehe `UpdateMemberSelfServiceContactUseCase`) sowie die E-Mail-Einwilligung direkt zu setzen
  * (siehe `SetMemberEmailConsentSelfServiceUseCase`) — anders als bei der Redaktion (Doppel-Opt-in
- * per Mail) braucht es hier keine zusätzliche Bestätigung, da der Zugriff über Token+Passwort schon
+ * per Mail) braucht es hier keine zusätzliche Bestätigung, da die Anmeldung mit dem Code aus der Mail schon
  * beweist, dass die Person die E-Mail-Adresse kontrolliert. Beim Abbestellen geht trotzdem eine
  * „Schade..."-Mail mit Rückgängig-Link raus (siehe Backend), falls es ein Versehen war.
  *
@@ -134,7 +137,7 @@ const renderMemberSelfServiceTotal = (members, validFrom, workAssignmentCredit) 
  * werden aktualisiert) aufgerufen, damit die dahinterliegende Ansicht immer den aktuellen Stand
  * zeigt.
  */
-const openMemberSelfServiceEditDialog = (token, password, member, householdSize, onSaved) => {
+const openMemberSelfServiceEditDialog = (member, householdSize, onSaved) => {
     const dialog = element('dialog', {className: 'confirm-dialog member-self-service-edit-dialog'});
     const message = formMessage();
 
@@ -168,7 +171,7 @@ const openMemberSelfServiceEditDialog = (token, password, member, householdSize,
         try {
             const granted = !emailConsentGranted;
             const session = await request('/api/public/v1/member-access/email-consent', {method: 'POST', body: JSON.stringify({
-                token, password, memberId: member.id, granted,
+                memberId: member.id, granted,
             })});
             emailConsentGranted = granted;
             updateEmailConsentDisplay();
@@ -209,7 +212,7 @@ const openMemberSelfServiceEditDialog = (token, password, member, householdSize,
         save.disabled = true;
         try {
             const session = await request('/api/public/v1/member-access/member-updates', {method: 'POST', body: JSON.stringify({
-                token, password, memberId: member.id,
+                memberId: member.id,
                 firstName: firstName.querySelector('input').value,
                 lastName: lastName.querySelector('input').value,
                 street: street.querySelector('input').value,
@@ -258,7 +261,7 @@ const cancellationHandover = (members, selectedIds) => {
  * bzw. deren Hauptmitglied sie ist, oder hätte niemand mehr Kontaktdaten, wird wie beim Löschen im
  * Backend nach Nachfolger und Kontakt-Empfänger gefragt.
  */
-const openMemberCancellationDialog = (token, password, session, preselectedIds, onSaved) => {
+const openMemberCancellationDialog = (session, preselectedIds, onSaved) => {
     const dialog = element('dialog', {className: 'confirm-dialog'});
     const message = formMessage();
     const eligible = [...session.members]
@@ -351,7 +354,7 @@ const openMemberCancellationDialog = (token, password, session, preselectedIds, 
         submit.disabled = true;
         try {
             const updated = await request('/api/public/v1/member-access/cancellations', {method: 'POST', body: JSON.stringify({
-                token, password, memberIds: ids,
+                memberIds: ids,
                 successorMemberId: data.get('successorMemberId') || '',
                 contactRecipientMemberId: data.get('contactRecipientMemberId') || '',
             })});
@@ -378,13 +381,13 @@ const openMemberCancellationDialog = (token, password, session, preselectedIds, 
  * (siehe `SendMemberMessageUseCase`). Jede Karte hat zusätzlich einen „Bearbeiten"-Button (siehe
  * `openMemberSelfServiceEditDialog`).
  */
-const renderMemberSelfServiceData = (token, password, initialSession) => {
+const renderMemberSelfServiceData = (initialSession) => {
     const root = element('div', {className: 'member-self-service'});
 
     const build = (session) => {
         const cancelMembershipButton = (member) => {
             const button = element('button', {className: 'text-button member-self-service-cancel', text: 'Mitgliedschaft beenden', attributes: {type: 'button'}});
-            button.addEventListener('click', () => openMemberCancellationDialog(token, password, session, [member.id], build));
+            button.addEventListener('click', () => openMemberCancellationDialog(session, [member.id], build));
 
             return element('div', {className: 'member-self-service-card-actions', children: [button]});
         };
@@ -473,7 +476,7 @@ const renderMemberSelfServiceData = (token, password, initialSession) => {
         button.disabled = true;
         try {
             const result = await request('/api/public/v1/member-access/messages', {method: 'POST', body: JSON.stringify({
-                token, password, memberId: data.get('memberId'), message: data.get('message'),
+                memberId: data.get('memberId'), message: data.get('message'),
             })});
             messageForm.reset();
             message.textContent = result.message;
@@ -489,10 +492,13 @@ const renderMemberSelfServiceData = (token, password, initialSession) => {
 
         root.replaceChildren(
             element('div', {className: 'member-self-service-header', children: [
-                element('p', {className: 'field-hint', text: `Angemeldet mit ${session.email}`}),
+                element('div', {className: 'member-self-service-session', children: [
+                    element('p', {className: 'field-hint', text: `Angemeldet mit ${session.email}`}),
+                    logoutButton(),
+                ]}),
                 ...(session.members.some((member) => !member.leftAt && !member.pendingCancellationExitDate) ? [(() => {
                     const button = element('button', {className: 'text-button member-self-service-cancel', text: 'Mitgliedschaft beenden', attributes: {type: 'button'}});
-                    button.addEventListener('click', () => openMemberCancellationDialog(token, password, session, [], build));
+                    button.addEventListener('click', () => openMemberCancellationDialog(session, [], build));
 
                     return button;
                 })()] : []),
@@ -507,14 +513,6 @@ const renderMemberSelfServiceData = (token, password, initialSession) => {
 
     return root;
 };
-/**
- * Fragt vor dem Anzeigen der Mitgliedsdaten das aus der Mail bekannte Passwort ab (zweiter Faktor
- * neben dem Token aus der URL, siehe `MemberAccessToken`) — es gibt keine serverseitige Sitzung,
- * daher wird das Passwort clientseitig gehalten und bei der Nachricht (`renderMemberSelfServiceData`)
- * erneut mitgeschickt statt nur einmalig geprüft. Passt Token oder Passwort nicht (z. B. auch
- * abgelaufen), erscheint dieselbe Fehlermeldung samt Link, um einen neuen Zugang anzufordern —
- * ohne erkennbaren Unterschied, welcher der beiden Faktoren nicht gepasst hat.
- */
 const MEMBER_ACCESS_SUPPORT_EMAIL = 'it@waldbad-borkheide.de';
 const memberAccessSupportNote = () => element('p', {className: 'field-hint member-access-support', children: [
     element('span', {className: 'member-access-support-icon', text: 'ⓘ', attributes: {'aria-hidden': 'true'}}),
@@ -525,59 +523,146 @@ const memberAccessSupportNote = () => element('p', {className: 'field-hint membe
         element('a', {text: MEMBER_ACCESS_SUPPORT_EMAIL, attributes: {href: `mailto:${MEMBER_ACCESS_SUPPORT_EMAIL}`}}),
     ]}),
 ]});
-const renderMemberSelfServicePasswordGate = (token) => {
-    const container = element('div');
-    const message = formMessage();
-    const passwordField = field('Passwort', 'password', '', 'password');
-    const form = element('form', {className: 'public-form', children: [
-        element('h2', {text: 'Meine Mitgliedschaft'}),
-        element('p', {text: 'Gib das Passwort aus der E-Mail ein, um deine Daten zu sehen.'}),
-        passwordField,
-        message,
-        element('button', {className: 'button', text: 'Bestätigen', attributes: {type: 'submit'}}),
-        element('a', {className: 'button', text: 'Neuen Zugang anfordern', attributes: {href: memberAccessHref()}}),
-        memberAccessSupportNote(),
-    ]});
-    passwordField.querySelector('input').required = true;
-    form.addEventListener('submit', async (event) => {
-        event.preventDefault();
-        const password = new FormData(form).get('password');
-        const button = form.querySelector('button');
+/**
+ * Der Token einer laufenden Anfrage (siehe `MemberAccessToken`) bleibt nur in diesem Tab
+ * (`sessionStorage`), damit nach einem Neuladen wieder die Codeeingabe erscheint statt eines neuen
+ * Anfrageformulars. Der Code selbst wird nicht gespeichert.
+ */
+const MEMBER_ACCESS_STORAGE_KEY = 'waldbad.memberAccess';
+/**
+ * Merker, dass in diesem Tab angemeldet wurde: Die Sitzung selbst steckt im httpOnly-Cookie und ist
+ * für das Skript unsichtbar. Nur mit diesem Merker fragt die Anmeldeseite nach, ob die Sitzung noch
+ * gilt, und leitet dann direkt zu den Mitgliedsdaten weiter — so kostet nicht jeder Besuch der
+ * Anmeldeseite eine zusätzliche Anfrage.
+ */
+const MEMBER_SESSION_HINT_KEY = 'waldbad.memberSession';
+const CODE_LENGTH = 6;
+const readStorage = (key) => {
+    try {
+        const stored = JSON.parse(window.sessionStorage.getItem(key) ?? 'null');
+
+        return stored && stored.expiresAt > Date.now() ? stored : null;
+    } catch {
+        return null;
+    }
+};
+const writeStorage = (key, value) => {
+    try {
+        window.sessionStorage.setItem(key, JSON.stringify(value));
+    } catch {
+        // Ohne sessionStorage (z. B. privater Modus) geht nur der Komfort nach dem Neuladen verloren.
+    }
+};
+const removeStorage = (key) => {
+    try {
+        window.sessionStorage.removeItem(key);
+    } catch {
+        // siehe writeStorage
+    }
+};
+const storedMemberAccess = () => {
+    const stored = readStorage(MEMBER_ACCESS_STORAGE_KEY);
+
+    return stored && typeof stored.token === 'string' ? stored : null;
+};
+const logoutButton = () => {
+    const button = element('button', {className: 'button', text: 'Abmelden', attributes: {type: 'button'}});
+    button.addEventListener('click', async () => {
         button.disabled = true;
         try {
-            const session = await request('/api/public/v1/member-access/sessions', {method: 'POST', body: JSON.stringify({token, password})});
-            container.replaceChildren(renderMemberSelfServiceData(token, password, session));
+            await request('/api/public/v1/member-access/session', {method: 'DELETE'});
+        } catch {
+            // Auch wenn das Abmelden scheitert, endet die Sitzung spätestens mit ihrem Ablauf.
+        }
+        removeStorage(MEMBER_SESSION_HINT_KEY);
+        window.location.assign(memberAccessHref());
+    });
+
+    return button;
+};
+/**
+ * Codeeingabe im selben Tab, in dem der Code angefordert wurde. `autocomplete="one-time-code"` lässt
+ * iOS/macOS den Code aus Apple Mail direkt über der Tastatur vorschlagen; eingefügte Leerzeichen
+ * oder Bindestriche werden entfernt, und bei sechs Ziffern wird automatisch abgeschickt. Falscher,
+ * abgelaufener oder gesperrter Code ergeben dieselbe Meldung.
+ */
+const renderMemberAccessCodeForm = (token, {onRestart, onAuthenticated}) => {
+    const message = formMessage();
+    const codeField = field('Code aus der E-Mail', 'code', '', 'text');
+    const input = codeField.querySelector('input');
+    Object.assign(input, {required: true, autocomplete: 'one-time-code', inputMode: 'numeric', maxLength: 20, pattern: `\\d{${CODE_LENGTH}}`, placeholder: '123456'});
+    input.classList.add('member-access-code-input');
+    const submitButton = element('button', {className: 'button', text: 'Anmelden', attributes: {type: 'submit'}});
+    const restartButton = element('button', {className: 'text-button', text: 'Neuen Code anfordern', attributes: {type: 'button'}});
+    const form = element('form', {className: 'public-form', children: [
+        element('h2', {text: 'Code eingeben'}),
+        element('p', {text: 'Falls deine Angaben zu einer Mitgliedschaft passen, haben wir dir eben einen sechsstelligen Code per E-Mail geschickt. Gib ihn hier ein – du kannst diese Seite dafür geöffnet lassen.'}),
+        codeField,
+        message,
+        submitButton,
+        restartButton,
+        memberAccessSupportNote(),
+    ]});
+
+    let submitting = false;
+    const submit = async () => {
+        if (submitting || !form.reportValidity()) {
+            return;
+        }
+        submitting = true;
+        submitButton.disabled = true;
+        try {
+            const login = await request('/api/public/v1/member-access/sessions', {method: 'POST', body: JSON.stringify({token, code: input.value})});
+            onAuthenticated(login);
         } catch (error) {
             message.textContent = error.message;
             toast(error.message, 'error');
-            button.disabled = false;
+            input.value = '';
+            input.focus();
+            submitting = false;
+            submitButton.disabled = false;
+        }
+    };
+    input.addEventListener('input', () => {
+        const digits = input.value.replace(/\D/g, '').slice(0, CODE_LENGTH);
+        if (digits !== input.value) {
+            input.value = digits;
+        }
+        if (digits.length === CODE_LENGTH) {
+            submit();
         }
     });
+    form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        submit();
+    });
+    restartButton.addEventListener('click', onRestart);
+    queueMicrotask(() => input.focus());
 
-    container.append(form);
-
-    return container;
+    return form;
 };
 /**
- * Formular, um über die E-Mail-Adresse + das Geburtsdatum einer Person aus dem Haushalt einen 30 Minuten gültigen
- * Zugangslink anzufordern (siehe `RequestMemberAccessUseCase`) — bewusst immer dieselbe
- * Erfolgsmeldung, unabhängig davon, ob die Kombination zu einem Mitglied gehört. Das Geburtsdatum
- * ist zusätzlich zur E-Mail-Adresse nötig, da diese meist für den ganzen Haushalt gleich ist.
+ * Formular, um über die E-Mail-Adresse + das Geburtsdatum einer Person aus dem Haushalt einen 30
+ * Minuten gültigen Zugangscode anzufordern (siehe `RequestMemberAccessUseCase`) — die Antwort ist
+ * immer gleich und enthält immer einen Token, unabhängig davon, ob die Kombination zu einem Mitglied
+ * gehört. Das Geburtsdatum ist zusätzlich zur E-Mail-Adresse nötig, da diese meist für den ganzen
+ * Haushalt gleich ist.
  */
-const renderMemberAccessRequestForm = () => {
+const renderMemberAccessRequestForm = ({onRequested}) => {
     const message = formMessage();
     const emailField = field('E-Mail-Adresse', 'email', '', 'email');
     const birthDateField = field('Geburtsdatum', 'birthDate', '', 'date');
     const form = element('form', {className: 'public-form', children: [
         element('h2', {text: 'Zugang anfordern'}),
-        element('p', {text: 'Gib die E-Mail-Adresse ein, die bei deiner Mitgliedschaft hinterlegt ist, und das Geburtsdatum einer Person aus deiner Familie – zum Beispiel deines oder das eines Kindes. Du erhältst per Mail einen Link, der 30 Minuten gültig ist.'}),
+        element('p', {text: 'Gib die E-Mail-Adresse ein, die bei deiner Mitgliedschaft hinterlegt ist, und das Geburtsdatum einer Person aus deiner Familie – zum Beispiel deines oder das eines Kindes. Du erhältst per Mail einen Code, den du gleich hier eingibst. Er ist 30 Minuten gültig.'}),
         emailField,
         birthDateField,
         message,
-        element('button', {className: 'button', text: 'Zugangslink anfordern', attributes: {type: 'submit'}}),
+        element('button', {className: 'button', text: 'Code anfordern', attributes: {type: 'submit'}}),
         memberAccessSupportNote(),
     ]});
     emailField.querySelector('input').required = true;
+    emailField.querySelector('input').autocomplete = 'email';
     birthDateField.querySelector('input').required = true;
     form.addEventListener('submit', async (event) => {
         event.preventDefault();
@@ -586,41 +671,92 @@ const renderMemberAccessRequestForm = () => {
         button.disabled = true;
         try {
             const result = await request('/api/public/v1/member-access/tokens', {method: 'POST', body: JSON.stringify({email: data.get('email'), birthDate: data.get('birthDate')})});
-            form.reset();
-            message.textContent = result.message;
-            message.classList.add('success');
-            toast(result.message);
+            writeStorage(MEMBER_ACCESS_STORAGE_KEY, {token: result.accessToken, expiresAt: Date.now() + result.validMinutes * 60_000});
+            onRequested(result.accessToken);
         } catch (error) {
             message.textContent = error.message;
             toast(error.message, 'error');
-        } finally {
             button.disabled = false;
         }
     });
 
     return form;
 };
-const memberSelfServiceContent = (token) => token ? renderMemberSelfServicePasswordGate(token) : renderMemberAccessRequestForm();
 /**
- * Seitenerweiterung „Meine Mitgliedschaft“ auf einer im CMS gestalteten Seite: das Formular „Zugang
- * anfordern“; der Link aus der Zugangsmail führt auf dieselbe Seite mit `?token=` und zeigt dann an
- * dieser Stelle Passwortabfrage und Mitgliedsdaten (siehe `RoutingMemberAccessLinkBuilder`). `token`
- * kommt aus der Adresse der aufgerufenen Seite (siehe `preparePublicPage`). In der
- * Redaktionsvorschau ein Hinweis statt des Formulars.
+ * Anmeldung im selben Tab: Anfrageformular → Codeeingabe → Weiterleitung zu den Mitgliedsdaten
+ * (siehe `memberAccountHref`). Liegt in diesem Tab noch eine Anfrage vor (Neuladen), geht es mit der
+ * Codeeingabe weiter; ist schon angemeldet, direkt zu den Mitgliedsdaten.
  */
-const renderMemberSelfServiceExtension = ({preview = false, token = null} = {}) => preview
-    ? element('p', {className: 'empty-copy', text: 'Hier erscheint im Frontend das Formular „Zugang anfordern“ bzw. mit dem Link aus der Zugangsmail die Passwortabfrage und die Mitgliedsdaten.'})
-    : memberSelfServiceContent(token);
-/**
- * „Meine Mitgliedschaft“ (siehe `MEMBER_ACCESS_PATH`) als eigenständige Ansicht, solange keine Seite
- * mit der Erweiterung veröffentlicht ist: ohne `?token=` das Anfrageformular, mit Token die
- * Passwortabfrage vor den Mitgliedsdaten.
- */
-const renderMemberSelfServicePage = async (navigationTree) => {
-    const content = memberSelfServiceContent(new URLSearchParams(window.location.search).get('token'));
+const memberAccessLoginContent = () => {
+    const container = element('div');
+    const showRequestForm = () => container.replaceChildren(renderMemberAccessRequestForm({onRequested: showCodeForm}));
+    const showCodeForm = (token) => container.replaceChildren(renderMemberAccessCodeForm(token, {
+        onRestart: () => {
+            removeStorage(MEMBER_ACCESS_STORAGE_KEY);
+            showRequestForm();
+        },
+        onAuthenticated: (login) => {
+            removeStorage(MEMBER_ACCESS_STORAGE_KEY);
+            writeStorage(MEMBER_SESSION_HINT_KEY, {expiresAt: Date.parse(login.expiresAt)});
+            window.location.assign(memberAccountHref());
+        },
+    }));
+    const showPendingOrRequestForm = () => {
+        const stored = storedMemberAccess();
+        if (stored) {
+            showCodeForm(stored.token);
+        } else {
+            removeStorage(MEMBER_ACCESS_STORAGE_KEY);
+            showRequestForm();
+        }
+    };
 
+    if (readStorage(MEMBER_SESSION_HINT_KEY)) {
+        request('/api/public/v1/member-access/session')
+            .then(() => window.location.replace(memberAccountHref()))
+            .catch(() => {
+                removeStorage(MEMBER_SESSION_HINT_KEY);
+                showPendingOrRequestForm();
+            });
+    } else {
+        removeStorage(MEMBER_SESSION_HINT_KEY);
+        showPendingOrRequestForm();
+    }
+
+    return container;
+};
+/**
+ * Mitgliedsdaten der angemeldeten Sitzung (httpOnly-Cookie). Ohne gültige Anmeldung geht es zur
+ * Anmeldeseite (siehe `memberAccessHref`).
+ */
+const memberAccountContent = () => {
+    const container = element('div', {children: [element('p', {className: 'empty-copy', text: 'Deine Daten werden geladen …'})]});
+    request('/api/public/v1/member-access/session')
+        .then((session) => container.replaceChildren(renderMemberSelfServiceData(session)))
+        .catch(() => {
+            removeStorage(MEMBER_SESSION_HINT_KEY);
+            window.location.replace(memberAccessHref());
+        });
+
+    return container;
+};
+/**
+ * Seitenerweiterung „Meine Mitgliedschaft: Anmeldung“ auf einer im CMS gestalteten Seite (Ablauf
+ * siehe `memberAccessLoginContent`). In der Redaktionsvorschau ein Hinweis statt des Formulars.
+ */
+const renderMemberSelfServiceExtension = ({preview = false} = {}) => preview
+    ? element('p', {className: 'empty-copy', text: 'Hier erscheint im Frontend das Formular „Zugang anfordern“ mit der Eingabe des Codes aus der E-Mail. Nach der Anmeldung geht es zur Seite mit „Meine Mitgliedschaft: Mitgliedsdaten“.'})
+    : memberAccessLoginContent();
+/**
+ * Seitenerweiterung „Meine Mitgliedschaft: Mitgliedsdaten“ auf einer im CMS gestalteten Seite (siehe
+ * `memberAccountContent`). In der Redaktionsvorschau ein Hinweis statt der Daten.
+ */
+const renderMemberAccountExtension = ({preview = false} = {}) => preview
+    ? element('p', {className: 'empty-copy', text: 'Hier erscheinen im Frontend nach der Anmeldung die Mitgliedsdaten mit Bearbeiten, Nachricht, Kündigung und Abmelden. Ohne Anmeldung geht es zur Anmeldeseite.'})
+    : memberAccountContent();
+const renderStandalonePage = (navigationTree, path, content) => {
     app.replaceChildren(
-        buildSiteHeader(navigationTree, MEMBER_ACCESS_PATH, [buildMemberAccessNav()]),
+        buildSiteHeader(navigationTree, path, [buildMemberAccessNav()]),
         element('main', {
             className: 'page-shell',
             children: [
@@ -638,5 +774,9 @@ const renderMemberSelfServicePage = async (navigationTree) => {
         buildSiteFooter(),
     );
 };
+/** Anmeldung unter der festen Route (siehe `MEMBER_ACCESS_PATH`), solange keine CMS-Seite die Erweiterung enthält. */
+const renderMemberSelfServicePage = async (navigationTree) => renderStandalonePage(navigationTree, MEMBER_ACCESS_PATH, memberAccessLoginContent());
+/** Mitgliedsdaten unter der festen Route (siehe `MEMBER_ACCOUNT_PATH`), solange keine CMS-Seite die Erweiterung enthält. */
+const renderMemberAccountPage = async (navigationTree) => renderStandalonePage(navigationTree, MEMBER_ACCOUNT_PATH, memberAccountContent());
 
-export {renderMemberSelfServiceExtension, renderMemberSelfServicePage};
+export {renderMemberAccountExtension, renderMemberAccountPage, renderMemberSelfServiceExtension, renderMemberSelfServicePage};

@@ -131,6 +131,32 @@ final class PublicSiteSeoTest extends WebTestCase
         self::assertSame('mein-zugang', $embedded['memberAccessPageSlug']);
     }
 
+    /**
+     * Die Mitgliedsdaten nach der Anmeldung: ohne Seite mit der Erweiterung „Meine Mitgliedschaft:
+     * Mitgliedsdaten“ zeigt die feste Route sie selbst, mit veröffentlichter Seite geht es dorthin.
+     */
+    public function testMemberAccountRouteForwardsToPageWithMemberAccountExtension(): void
+    {
+        $crawler = $this->client->request('GET', '/meine-mitgliedschaft/daten');
+        self::assertResponseIsSuccessful();
+        self::assertSame('noindex', $crawler->filter('meta[name="robots"]')->attr('content'));
+        $embedded = json_decode($crawler->filter('#site-chrome-data')->text(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($embedded);
+        self::assertNull($embedded['memberAccountPageSlug']);
+
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->login()];
+        $this->page('Meine Daten', 'meine-daten', $headers, publish: true, blocks: [['type' => 'extension', 'content' => '', 'extensionKey' => 'member_account']]);
+
+        $this->client->request('GET', '/meine-mitgliedschaft/daten');
+        self::assertResponseRedirects('/seite/meine-daten', 302);
+
+        $crawler = $this->client->request('GET', '/seite/meine-daten');
+        self::assertResponseIsSuccessful();
+        $embedded = json_decode($crawler->filter('#site-chrome-data')->text(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($embedded);
+        self::assertSame('meine-daten', $embedded['memberAccountPageSlug']);
+    }
+
     /** Formulare, Sonderseiten und Erweiterungen wie die Sauna werden erst bei Bedarf nachgeladen. */
     public function testPublicPagePreloadsOnlyCommonModules(): void
     {

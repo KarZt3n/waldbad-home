@@ -2,16 +2,16 @@
 
 namespace App\Logic\Membership\MemberAccess\UseCase;
 
-use App\Logic\Common\AccessPasswordGeneratorInterface;
+use App\Logic\Common\AccessCodeGeneratorInterface;
 use App\Logic\Common\ClockInterface;
 use App\Logic\Common\IdentifierGeneratorInterface;
 use App\Logic\Common\SecureTokenGeneratorInterface;
 use App\Logic\Membership\Member\Manager\MemberManagerInterface;
 use App\Logic\Membership\Member\Model\Member;
-use App\Logic\Membership\MemberAccess\MemberAccessLinkBuilderInterface;
+use App\Logic\Membership\MemberAccess\Dto\MemberAccessRequestResponse;
 use App\Logic\Membership\MemberAccess\Manager\MemberAccessTokenManagerInterface;
 use App\Logic\Membership\MemberAccess\Model\MemberAccessToken;
-use App\Logic\Membership\MemberAccess\Service\MemberAccessPasswordHasher;
+use App\Logic\Membership\MemberAccess\Service\MemberAccessCodeHasher;
 use App\Logic\Membership\MemberAccess\Service\MemberPayerGroupResolver;
 use App\Logic\Settings\Email\Model\AssociationName;
 use App\Logic\Settings\Email\Service\NotificationMailer;
@@ -21,16 +21,16 @@ use Psr\Log\LoggerInterface;
 /**
  * Fordert einen zeitlich begrenzten Zugang zu „Meine Mitgliedschaft" an (siehe `MemberAccessToken`).
  * Bewusst „best effort" und ohne erkennbaren Unterschied im Verhalten, ob die Kombination aus
- * E-Mail-Adresse und Geburtsdatum zu einem Mitglied gehört oder nicht: der öffentliche Endpunkt
- * (`PublicMemberAccessController`) gibt immer dieselbe Antwort zurück, damit sich über diesen Weg
- * nicht herausfinden lässt, welche Kombinationen als Mitglied existieren. Das Geburtsdatum ist
+ * E-Mail-Adresse und Geburtsdatum zu einem Mitglied gehört oder nicht: Es gibt immer einen Token
+ * zurück (bei unpassenden Angaben einen nirgends gespeicherten), damit sich über diesen Weg nicht
+ * herausfinden lässt, welche Kombinationen als Mitglied existieren. Das Geburtsdatum ist
  * zusätzlich zur E-Mail-Adresse nötig, weil eine E-Mail-Adresse in der Regel einen ganzen Haushalt
  * identifiziert (siehe `ReleaseMembershipApplicationUseCase`) — erst das Geburtsdatum grenzt auf
  * eine einzelne Person ein, deren Haushalt (`Member::$primaryMemberNumber`) dann den Zugang erhält.
  *
- * Neben dem Link verschickt dieselbe Mail ein separates, zufälliges Passwort (siehe
- * `AccessPasswordGeneratorInterface`) — zweiter Faktor, der zusätzlich zum Token benötigt wird
- * (siehe `MemberAccessToken`).
+ * Der Token geht nur an den anfragenden Browser, die Mail enthält nur den sechsstelligen Code
+ * (siehe `AccessCodeGeneratorInterface`) — beides zusammen öffnet den Zugang im selben Tab, ohne
+ * Link und ohne Tab-Wechsel.
  */
 readonly class RequestMemberAccessUseCase
 {
@@ -40,18 +40,25 @@ readonly class RequestMemberAccessUseCase
         private MemberManagerInterface $members,
         private MemberAccessTokenManagerInterface $tokens,
         private SecureTokenGeneratorInterface $tokenGenerator,
-        private AccessPasswordGeneratorInterface $passwordGenerator,
-        private MemberAccessPasswordHasher $passwordHasher,
+        private AccessCodeGeneratorInterface $codeGenerator,
+        private MemberAccessCodeHasher $codeHasher,
         private IdentifierGeneratorInterface $identifierGenerator,
         private ClockInterface $clock,
         private NotificationMailer $notificationMailer,
-        private MemberAccessLinkBuilderInterface $linkBuilder,
         private LoggerInterface $logger,
         private MemberPayerGroupResolver $payerGroups,
     ) {
     }
 
-    public function execute(string $email, string $birthDate): void
+    public function execute(string $email, string $birthDate): MemberAccessRequestResponse
+    {
+        $rawToken = $this->tokenGenerator->generate();
+        $this->issue($rawToken, $email, $birthDate);
+
+        return new MemberAccessRequestResponse($rawToken, self::VALIDITY_MINUTES);
+    }
+
+    private function issue(string $rawToken, string $email, string $birthDate): void
     {
         $email = mb_strtolower(trim($email));
         if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
@@ -68,8 +75,7 @@ readonly class RequestMemberAccessUseCase
                 return;
             }
 
-            $rawToken = $this->tokenGenerator->generate();
-            $password = $this->passwordGenerator->generate();
+            $code = $this->codeGenerator->generate();
             $expiresAt = $this->clock->now()->modify('+'.self::VALIDITY_MINUTES.' minutes');
             $this->tokens->save(new MemberAccessToken(
                 id: $this->identifierGenerator->generate(),
@@ -77,18 +83,17 @@ readonly class RequestMemberAccessUseCase
                 tokenHash: hash('sha256', $rawToken),
                 expiresAt: $expiresAt,
                 primaryMemberNumber: $match->primaryMemberNumber,
-                passwordHash: $this->passwordHasher->hash($password),
+                codeHash: $this->codeHasher->hash($code),
                 payerMemberId: $this->payerGroups->payerIdOf($match),
             ));
 
-            $this->notificationMailer->sendTo($email, MailTemplateKey::MemberAccessMagicLink, [
-                'link' => $this->linkBuilder->build($rawToken),
-                'passwort' => $password,
+            $this->notificationMailer->sendTo($email, MailTemplateKey::MemberAccessCode, [
+                'code' => $code,
                 'gueltig_minuten' => (string) self::VALIDITY_MINUTES,
                 'vereinsname' => AssociationName::CURRENT,
             ]);
         } catch (\Throwable $exception) {
-            $this->logger->error('Zugangslink für "Meine Mitgliedschaft" konnte nicht erstellt/versendet werden: {message}', [
+            $this->logger->error('Zugangscode für "Meine Mitgliedschaft" konnte nicht erstellt/versendet werden: {message}', [
                 'message' => $exception->getMessage(),
             ]);
         }

@@ -7,7 +7,7 @@ import './styles/app.css';
 import {app, buildPageTree, element, encodePageSlug, renderError, request} from './core.js';
 import {renderContentCard} from './content-rendering.js';
 import {
-    buildMemberAccessNav, buildSiteFooter, buildSiteHeader, buildSocialMediaBar, embeddedOrRequest, EMAIL_CONSENT_PATH, MEMBER_ACCESS_PATH, SAUNA_APPROVAL_PATH,
+    buildMemberAccessNav, buildSiteFooter, buildSiteHeader, buildSocialMediaBar, embeddedOrRequest, EMAIL_CONSENT_PATH, MEMBER_ACCESS_PATH, MEMBER_ACCOUNT_PATH, SAUNA_APPROVAL_PATH,
     takeEmbeddedPage,
 } from './public/site-chrome.js';
 
@@ -48,6 +48,10 @@ const preparePublicPage = async (slug, url = new URL(window.location.href)) => {
         const {renderMemberSelfServicePage} = await import('./public/member-self-service.js');
         return () => renderMemberSelfServicePage(navigationTree);
     }
+    if (slug === MEMBER_ACCOUNT_PATH) {
+        const {renderMemberAccountPage} = await import('./public/member-self-service.js');
+        return () => renderMemberAccountPage(navigationTree);
+    }
     if (slug === EMAIL_CONSENT_PATH) {
         const {renderEmailConsentPage} = await import('./public/email-consent.js');
         return () => renderEmailConsentPage(navigationTree);
@@ -66,8 +70,8 @@ const preparePublicPage = async (slug, url = new URL(window.location.href)) => {
         imageSizes: page.imageSizes ?? {},
         showEmbedErrors: false,
         isPreview: false,
-        // Die Seite entsteht vor dem Wechsel der Adresse; Erweiterungen lesen Parameter (z. B. den
-        // Zugangs-Token) deshalb von hier statt aus `window.location`.
+        // Die Seite entsteht vor dem Wechsel der Adresse; Erweiterungen lesen Parameter deshalb von
+        // hier statt aus `window.location`.
         url,
     };
     const article = renderContentCard(page, publicContext);
@@ -102,6 +106,7 @@ const pageSlugFromUrl = (url) => {
     if (url.origin !== window.location.origin) return null;
     if (url.pathname === '/') return 'startseite';
     if (url.pathname === MEMBER_ACCESS_PATH) return MEMBER_ACCESS_PATH;
+    if (url.pathname === MEMBER_ACCOUNT_PATH) return MEMBER_ACCOUNT_PATH;
     if (url.pathname === EMAIL_CONSENT_PATH) return EMAIL_CONSENT_PATH;
     if (url.pathname === SAUNA_APPROVAL_PATH) return SAUNA_APPROVAL_PATH;
     if (!url.pathname.startsWith('/seite/')) return null;

@@ -795,7 +795,8 @@ const blockEditor = (block, index, handlers) => {
             element('option', {text: 'Veranstaltung/Arbeitseinsatz: nächste', attributes: {value: 'next_event_or_work_assignment'}}),
             element('option', {text: 'Sauna: Belegungskalender und Anfrage', attributes: {value: 'sauna'}}),
             element('option', {text: 'Fotos: Archiv nach Jahren', attributes: {value: 'photo_albums'}}),
-            element('option', {text: 'Meine Mitgliedschaft', attributes: {value: 'member_self_service'}}),
+            element('option', {text: 'Meine Mitgliedschaft: Anmeldung', attributes: {value: 'member_self_service'}}),
+            element('option', {text: 'Meine Mitgliedschaft: Mitgliedsdaten', attributes: {value: 'member_account'}}),
         ]});
         select.value = block.extensionKey || 'membership_application';
         block.extensionKey = select.value;

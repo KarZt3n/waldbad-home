@@ -22,4 +22,11 @@ readonly class DoctrineMemberAccessTokenProvider implements MemberAccessTokenPro
 
         return $entity === null ? null : $this->mapper->toModel($entity);
     }
+
+    public function findBySessionHash(string $sessionHash): ?MemberAccessToken
+    {
+        $entity = $this->entityManager->getRepository(MemberAccessTokenEntity::class)->findOneBy(['sessionHash' => $sessionHash]);
+
+        return $entity === null ? null : $this->mapper->toModel($entity);
+    }
 }

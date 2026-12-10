@@ -58,26 +58,26 @@ final class MailTemplateRendererTest extends TestCase
         self::assertSame(1, preg_match('~<a href="https://waldbad.test/sauna-anfrage\?token=a&amp;b"[^>]*>Annehmen</a><a href="https://waldbad.test/sauna-anfrage\?token=a&amp;aktion=ablehnen"[^>]*>Ablehnen</a>~', $rendered['html']));
     }
 
-    /** Der Zugangslink kommt als Button, das Passwort fett — im Text-Teil ohne Sternchen. */
-    public function testDefaultMemberAccessMailShowsTheLinkAsButtonAndThePasswordInBold(): void
+    /** Der Code steht im Betreff (schon in der Benachrichtigung sichtbar) und fett in einer eigenen Zeile. */
+    public function testDefaultMemberAccessMailShowsTheCodeInSubjectAndInBold(): void
     {
         $manager = $this->createStub(MailTemplateManagerInterface::class);
         $manager->method('resolve')->willReturn(new MailTemplate(
-            MailTemplateKey::MemberAccessMagicLink,
-            MailTemplateKey::MemberAccessMagicLink->defaultSubject(),
-            MailTemplateKey::MemberAccessMagicLink->defaultBody(),
+            MailTemplateKey::MemberAccessCode,
+            MailTemplateKey::MemberAccessCode->defaultSubject(),
+            MailTemplateKey::MemberAccessCode->defaultBody(),
         ));
 
-        $rendered = $this->renderer($manager)->render(MailTemplateKey::MemberAccessMagicLink, [
-            'link' => 'https://waldbad.test/meine-mitgliedschaft?token=abc',
-            'passwort' => 'K7**x9',
+        $rendered = $this->renderer($manager)->render(MailTemplateKey::MemberAccessCode, [
+            'code' => '482913',
             'gueltig_minuten' => '30',
             'vereinsname' => 'Waldbad',
         ]);
 
-        self::assertStringContainsString("Meine Mitgliedschaft öffnen: https://waldbad.test/meine-mitgliedschaft?token=abc\n\nDein Passwort dazu: K7**x9\n", $rendered['body']);
-        self::assertStringContainsString('>Meine Mitgliedschaft öffnen</a>', $rendered['html']);
-        self::assertStringContainsString('<p style="margin:0 0 16px;"><strong>Dein Passwort dazu: K7**x9</strong></p>', $rendered['html']);
+        self::assertStringStartsWith('482913 ist dein Code', $rendered['subject']);
+        self::assertStringContainsString("\n\n482913\n\n", $rendered['body']);
+        self::assertStringContainsString('<p style="margin:0 0 16px;"><strong>482913</strong></p>', $rendered['html']);
+        self::assertStringNotContainsString('<a ', $rendered['html']);
     }
 
     public function testLeavesUnknownPlaceholdersUntouched(): void

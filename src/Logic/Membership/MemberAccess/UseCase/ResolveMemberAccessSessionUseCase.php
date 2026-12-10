@@ -14,23 +14,18 @@ use App\Logic\Membership\MemberAccess\Dto\MemberAccessSessionResponse;
 use App\Logic\Membership\MemberAccess\Dto\MemberSelfServiceResponse;
 use App\Logic\Membership\MemberAccess\Exception\InvalidMemberAccessTokenException;
 use App\Logic\Membership\MemberAccess\Manager\MemberAccessTokenManagerInterface;
-use App\Logic\Membership\MemberAccess\Service\MemberAccessPasswordHasher;
 use App\Logic\Membership\MemberAccess\Service\MemberPayerGroupResolver;
 use App\Logic\Membership\MemberAccess\Service\WorkAssignmentCreditCalculator;
 
 /**
- * Löst einen per Mail verschickten Token in die zugehörigen, nur lesend freigegebenen
- * Mitgliedsdaten auf (siehe `MemberAccessToken`, `MemberSelfServiceResponse`) — wird bei jedem
- * Aufruf aus „Meine Mitgliedschaft" erneut geprüft (Daten laden, Nachricht senden), es gibt keine
- * serverseitige Sitzung darüber hinaus. Das zusätzlich zum Token nötige Passwort (zweiter Faktor,
- * siehe `MemberAccessToken`) wird deshalb ebenfalls bei jedem Aufruf erneut mitgeschickt und
- * geprüft, statt nur einmalig — die Erfolgsprüfung liefert bei falschem Token wie bei falschem
- * Passwort denselben Fehler, um nicht zu verraten, welcher der beiden Faktoren nicht passt.
+ * Löst eine angemeldete Sitzung (siehe `MemberAccessToken`, `VerifyMemberAccessCodeUseCase`) in die
+ * zugehörigen Mitgliedsdaten auf (siehe `MemberSelfServiceResponse`) — bei jedem Aufruf aus „Meine
+ * Mitgliedschaft" erneut (Daten laden, Nachricht senden, Kontaktdaten ändern).
  *
  * Erreichbar sind nur der Zahler und die Mitglieder, für die er zahlt (siehe `MemberPayerGroupResolver`)
  * — ein Selbstzahler im selben Haushalt nicht. Davon nur aktive Mitglieder: Ausgetretene erscheinen weder in der Anzeige
  * noch lassen sie sich über die darauf aufbauenden Use Cases (Kontaktdaten, Einwilligung, Nachricht)
- * ansprechen. Ist niemand mehr aktiv — z. B. Austritt nach dem Versand des Links —, gilt der Zugang
+ * ansprechen. Ist niemand mehr aktiv — z. B. Austritt nach der Anmeldung —, gilt der Zugang
  * als ungültig.
  */
 readonly class ResolveMemberAccessSessionUseCase
@@ -41,24 +36,20 @@ readonly class ResolveMemberAccessSessionUseCase
         private ContributionRateManagerInterface $contributionRates,
         private ContributionRateSettingsManagerInterface $contributionRateSettings,
         private WorkAssignmentCreditCalculator $workAssignmentCredit,
-        private MemberAccessPasswordHasher $passwordHasher,
         private ClockInterface $clock,
         private MemberPayerGroupResolver $payerGroups,
         private MemberCancellationManagerInterface $cancellations,
     ) {
     }
 
-    public function execute(string $rawToken, string $password): MemberAccessSessionResponse
+    public function execute(string $rawSessionToken): MemberAccessSessionResponse
     {
-        $token = $this->tokens->findByHash(hash('sha256', $rawToken)) ?? throw new InvalidMemberAccessTokenException();
-        if ($token->isExpired($this->clock->now())) {
-            throw new InvalidMemberAccessTokenException();
-        }
-        if (!$this->passwordHasher->verify($password, $token->passwordHash)) {
+        $now = $this->clock->now();
+        $token = $this->tokens->findBySessionHash(hash('sha256', $rawSessionToken));
+        if ($token === null || $token->isExpired($now)) {
             throw new InvalidMemberAccessTokenException();
         }
 
-        $now = $this->clock->now();
         $members = array_values(array_filter(
             $token->payerMemberId !== null
                 ? $this->payerGroups->members($token->payerMemberId)

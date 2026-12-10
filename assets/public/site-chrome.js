@@ -11,6 +11,7 @@ import {app, element, pageHref, request, treeContainsSlug} from '../core.js';
 // Seiten-Slug beginnt nie mit `/`. Hier statt in ihren Modulen, damit `public.js` sie erkennt, ohne
 // die Module vorab laden zu müssen.
 const MEMBER_ACCESS_PATH = '/meine-mitgliedschaft';
+const MEMBER_ACCOUNT_PATH = '/meine-mitgliedschaft/daten';
 const EMAIL_CONSENT_PATH = '/e-mail-einwilligung';
 const SAUNA_APPROVAL_PATH = '/sauna-anfrage';
 // Beim Seitenwechsel ohne Neuladen (siehe `navigateTo` in `public.js`) entsteht die Kopfzeile jedes Mal
@@ -319,6 +320,12 @@ const memberAccessHref = () => {
 
     return typeof slug === 'string' && slug !== '' ? pageHref(slug) : MEMBER_ACCESS_PATH;
 };
+/** Ziel nach der Anmeldung: die CMS-Seite mit „Meine Mitgliedschaft: Mitgliedsdaten“, sonst die feste Route. */
+const memberAccountHref = () => {
+    const slug = embeddedSiteData()?.memberAccountPageSlug;
+
+    return typeof slug === 'string' && slug !== '' ? pageHref(slug) : MEMBER_ACCOUNT_PATH;
+};
 const buildMemberAccessNav = () => {
     memberAccessListeners.abort();
     memberAccessListeners = new AbortController();
@@ -365,4 +372,7 @@ const buildMemberAccessNav = () => {
     return container;
 };
 
-export {embeddedOrRequest, takeEmbeddedPage, EMAIL_CONSENT_PATH, MEMBER_ACCESS_PATH, SAUNA_APPROVAL_PATH, buildSiteHeader, buildSiteFooter, buildMemberAccessNav, buildSocialMediaBar, memberAccessHref};
+export {
+    embeddedOrRequest, takeEmbeddedPage, EMAIL_CONSENT_PATH, MEMBER_ACCESS_PATH, MEMBER_ACCOUNT_PATH, SAUNA_APPROVAL_PATH, buildSiteHeader, buildSiteFooter,
+    buildMemberAccessNav, buildSocialMediaBar, memberAccessHref, memberAccountHref,
+};

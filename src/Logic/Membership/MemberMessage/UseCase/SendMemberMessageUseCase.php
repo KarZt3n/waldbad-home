@@ -34,9 +34,9 @@ readonly class SendMemberMessageUseCase
     ) {
     }
 
-    public function execute(string $rawToken, string $password, string $memberId, string $message): MemberMessageResponse
+    public function execute(string $rawSessionToken, string $memberId, string $message): MemberMessageResponse
     {
-        $session = $this->resolveSession->execute($rawToken, $password);
+        $session = $this->resolveSession->execute($rawSessionToken);
         $member = null;
         foreach ($session->members as $candidate) {
             if ($candidate->id === $memberId) {

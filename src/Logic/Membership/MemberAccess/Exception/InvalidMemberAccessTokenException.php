@@ -5,15 +5,14 @@ namespace App\Logic\Membership\MemberAccess\Exception;
 use App\Logic\Common\Exception\AccessDeniedException;
 
 /**
- * Der Token existiert nicht (mehr), ist abgelaufen, oder es gibt keine Mitgliedsdatensätze mehr zur
- * hinterlegten E-Mail-Adresse — bewusst eine einzige, nichtssagende Meldung für alle drei Fälle,
- * damit niemand über die Fehlermeldung herausfinden kann, ob eine E-Mail-Adresse als Mitglied
- * existiert.
+ * Keine gültige Anmeldung für „Meine Mitgliedschaft“: Die Sitzung fehlt, ist abgelaufen oder
+ * beendet, es gibt keine aktiven Mitglieder mehr zum Zugang, oder das angesprochene Mitglied gehört
+ * nicht dazu — bewusst eine einzige, nichtssagende Meldung für alle Fälle.
  */
 final class InvalidMemberAccessTokenException extends AccessDeniedException
 {
     public function __construct()
     {
-        parent::__construct('Der Zugangslink ist ungültig oder abgelaufen. Bitte fordere einen neuen an.');
+        parent::__construct('Deine Anmeldung ist abgelaufen oder ungültig. Bitte melde dich erneut an.');
     }
 }

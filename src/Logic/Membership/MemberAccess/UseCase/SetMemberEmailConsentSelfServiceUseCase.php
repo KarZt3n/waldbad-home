@@ -17,7 +17,7 @@ use App\Logic\Settings\MailTemplate\Model\MailTemplateKey;
 
 /**
  * Setzt die E-Mail-Einwilligung eines über „Meine Mitgliedschaft“ erreichbaren Mitglieds direkt
- * (kein Doppel-Opt-in nötig — der Zugriff über Token+Passwort beweist bereits die Kontrolle über die
+ * (kein Doppel-Opt-in nötig — der Zugriff über die Anmeldung mit dem Code aus der Mail beweist bereits die Kontrolle über die
  * Adresse, siehe `MemberAccessToken`). Beim Abbestellen (`$granted = false`) geht zusätzlich eine
  * „Schade..."-Mail mit einem Rückgängig-Link raus, der über denselben Bestätigungsmechanismus wie
  * `SendMemberEmailConsentRequestUseCase`/`ConfirmMemberEmailConsentUseCase` läuft — ein Klick darauf
@@ -39,9 +39,9 @@ readonly class SetMemberEmailConsentSelfServiceUseCase
     ) {
     }
 
-    public function execute(string $rawToken, string $password, string $memberId, bool $granted): MemberAccessSessionResponse
+    public function execute(string $rawSessionToken, string $memberId, bool $granted): MemberAccessSessionResponse
     {
-        $session = $this->resolveSession->execute($rawToken, $password);
+        $session = $this->resolveSession->execute($rawSessionToken);
         $target = null;
         foreach ($session->members as $candidate) {
             if ($candidate->id === $memberId) {
@@ -73,6 +73,6 @@ readonly class SetMemberEmailConsentSelfServiceUseCase
             ]);
         }
 
-        return $this->resolveSession->execute($rawToken, $password);
+        return $this->resolveSession->execute($rawSessionToken);
     }
 }

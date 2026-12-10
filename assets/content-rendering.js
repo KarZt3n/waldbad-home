@@ -198,7 +198,11 @@ const renderPublicBlock = (block, context = {visited: new Set(), pagesById: null
     if (block.type === 'extension' && block.extensionKey === 'member_self_service') {
         return lazyExtension(async () => (await import('./public/member-self-service.js')).renderMemberSelfServiceExtension({
             preview: context.isPreview === true,
-            token: context.url?.searchParams.get('token') || null,
+        }));
+    }
+    if (block.type === 'extension' && block.extensionKey === 'member_account') {
+        return lazyExtension(async () => (await import('./public/member-self-service.js')).renderMemberAccountExtension({
+            preview: context.isPreview === true,
         }));
     }
     if (block.type === 'extension' && block.extensionKey === 'sauna') {

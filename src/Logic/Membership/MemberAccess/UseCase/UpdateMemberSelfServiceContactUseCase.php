@@ -9,7 +9,7 @@ use App\Logic\Membership\MemberAccess\Exception\InvalidMemberAccessTokenExceptio
 /**
  * Aktualisiert Vor-/Nachname, Anschrift und Kontaktdaten eines über „Meine Mitgliedschaft“
  * erreichbaren Mitglieds (siehe `Member::withContactInfo()`) — wie bei `SendMemberMessageUseCase`
- * muss die aufgerufene Mitglieds-ID zu einem der über Token/Passwort erreichbaren Haushaltsmitglieder
+ * muss die aufgerufene Mitglieds-ID zu einem der über die Anmeldung erreichbaren Haushaltsmitglieder
  * gehören, sonst gilt derselbe Fehler wie bei einem ungültigen Token.
  *
  * `$applyAddressToHousehold`: überträgt Straße/PLZ/Ort zusätzlich auf jedes andere Mitglied
@@ -26,8 +26,7 @@ readonly class UpdateMemberSelfServiceContactUseCase
     }
 
     public function execute(
-        string $rawToken,
-        string $password,
+        string $rawSessionToken,
         string $memberId,
         string $firstName,
         string $lastName,
@@ -38,7 +37,7 @@ readonly class UpdateMemberSelfServiceContactUseCase
         ?string $email,
         bool $applyAddressToHousehold,
     ): MemberAccessSessionResponse {
-        $session = $this->resolveSession->execute($rawToken, $password);
+        $session = $this->resolveSession->execute($rawSessionToken);
         $target = null;
         foreach ($session->members as $candidate) {
             if ($candidate->id === $memberId) {
@@ -70,6 +69,6 @@ readonly class UpdateMemberSelfServiceContactUseCase
             }
         }
 
-        return $this->resolveSession->execute($rawToken, $password);
+        return $this->resolveSession->execute($rawSessionToken);
     }
 }

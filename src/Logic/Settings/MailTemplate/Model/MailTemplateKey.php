@@ -21,7 +21,7 @@ enum MailTemplateKey: string
     case MembershipApplicationApproved = 'membership_application_approved';
     case MembershipApplicationMerged = 'membership_application_merged';
     case AdminLoginMagicLink = 'admin_login_magic_link';
-    case MemberAccessMagicLink = 'member_access_magic_link';
+    case MemberAccessCode = 'member_access_code';
     case MemberMessageSubmittedNotification = 'member_message_submitted_notification';
     case MemberCancellationSubmittedNotification = 'member_cancellation_submitted_notification';
     case MemberCancellationConfirmed = 'member_cancellation_confirmed';
@@ -42,7 +42,7 @@ enum MailTemplateKey: string
             self::MembershipApplicationApproved => 'Bestätigung: Mitgliedsantrag angenommen',
             self::MembershipApplicationMerged => 'Bestätigung: Antrag in bestehende Mitgliedschaft übernommen',
             self::AdminLoginMagicLink => 'Anmeldelink: Redaktion',
-            self::MemberAccessMagicLink => 'Zugangslink: Meine Mitgliedschaft',
+            self::MemberAccessCode => 'Zugangscode: Meine Mitgliedschaft',
             self::MemberMessageSubmittedNotification => 'Benachrichtigung: Nachricht von einem Mitglied',
             self::MemberCancellationSubmittedNotification => 'Benachrichtigung: Kündigung eines Mitglieds',
             self::MemberCancellationConfirmed => 'Bestätigung: Kündigung',
@@ -65,7 +65,7 @@ enum MailTemplateKey: string
             self::MembershipApplicationApproved => 'Geht an die E-Mail-Adresse der ersten antragstellenden Person, sobald ihr Mitgliedsantrag als Mitglied angelegt (freigegeben) wird.',
             self::MembershipApplicationMerged => 'Geht an die E-Mail-Adresse der ersten antragstellenden Person, sobald ihr Antrag in eine bestehende Mitgliedschaft übernommen wird; listet den Haushalt nach der Übernahme.',
             self::AdminLoginMagicLink => 'Geht an die E-Mail-Adresse eines Redaktions-Benutzers, sobald über die Anmeldeseite ein Anmeldelink angefordert wird.',
-            self::MemberAccessMagicLink => 'Geht an die eingegebene E-Mail-Adresse, sobald über „Meine Mitgliedschaft" ein Zugang angefordert wird.',
+            self::MemberAccessCode => 'Geht an die eingegebene E-Mail-Adresse, sobald über „Meine Mitgliedschaft" ein Zugang angefordert wird. Der Code wird auf derselben Seite eingegeben; steht er im Betreff, ist er schon in der Benachrichtigung sichtbar.',
             self::MemberMessageSubmittedNotification => 'Geht an die unter „Benachrichtigungen" hinterlegten Empfänger, sobald über „Meine Mitgliedschaft" eine Nachricht gesendet wird.',
             self::MemberCancellationSubmittedNotification => 'Geht an die unter „Benachrichtigungen" hinterlegten Empfänger, sobald über „Meine Mitgliedschaft“ eine Kündigung eingeht. Bestätigt wird sie unter „Mitgliederverwaltung“ → „Kündigungen“.',
             self::MemberCancellationConfirmed => 'Geht an die E-Mail-Adresse, über die gekündigt wurde, und an die der gekündigten Mitglieder, sobald die Kündigung unter „Mitgliederverwaltung“ → „Kündigungen“ bestätigt wird — eine Mail mit allen Personen der Kündigung.',
@@ -91,7 +91,7 @@ enum MailTemplateKey: string
             self::MembershipApplicationApproved => ['vorname', 'nachname', 'mitgliedsnummer', 'beitrittsdatum', 'personen', 'link', 'vereinsname'],
             self::MembershipApplicationMerged => ['vorname', 'nachname', 'mitgliedsnummer', 'personen', 'link', 'vereinsname'],
             self::AdminLoginMagicLink => ['link', 'gueltig_minuten', 'vereinsname'],
-            self::MemberAccessMagicLink => ['link', 'passwort', 'gueltig_minuten', 'vereinsname'],
+            self::MemberAccessCode => ['code', 'gueltig_minuten', 'vereinsname'],
             self::MemberMessageSubmittedNotification => ['vorname', 'nachname', 'mitgliedsnummer', 'nachricht', 'link'],
             self::MemberCancellationSubmittedNotification => ['name', 'personen', 'austrittsdatum', 'uebergabe', 'link'],
             self::MemberCancellationConfirmed => ['name', 'personen', 'link', 'vereinsname'],
@@ -114,7 +114,7 @@ enum MailTemplateKey: string
             self::MembershipApplicationApproved => 'Willkommen im {{vereinsname}} – deine Mitgliedschaft ist bestätigt',
             self::MembershipApplicationMerged => 'Deine Mitgliedschaft im {{vereinsname}} wurde aktualisiert',
             self::AdminLoginMagicLink => 'Dein Anmeldelink für die Redaktion',
-            self::MemberAccessMagicLink => 'Dein Zugang zu „Meine Mitgliedschaft"',
+            self::MemberAccessCode => '{{code}} ist dein Code für „Meine Mitgliedschaft"',
             self::MemberMessageSubmittedNotification => 'Neue Nachricht über „Meine Mitgliedschaft"',
             self::MemberCancellationSubmittedNotification => 'Kündigung eingegangen zum {{austrittsdatum}}: {{name}}',
             self::MemberCancellationConfirmed => 'Bestätigung deiner Kündigung beim {{vereinsname}}',
@@ -188,16 +188,14 @@ enum MailTemplateKey: string
                 Viele Grüße
                 Dein {{vereinsname}}
                 TEXT,
-            self::MemberAccessMagicLink => <<<'TEXT'
+            self::MemberAccessCode => <<<'TEXT'
                 Hallo,
 
-                hier ist dein Zugang zu „Meine Mitgliedschaft" im {{vereinsname}}:
+                dein Code für „Meine Mitgliedschaft" im {{vereinsname}}:
 
-                [[Meine Mitgliedschaft öffnen|{{link}}]]
+                **{{code}}**
 
-                **Dein Passwort dazu: {{passwort}}**
-
-                Der Link ist {{gueltig_minuten}} Minuten gültig. Danach kannst du auf der Seite „Meine Mitgliedschaft" einfach einen neuen Zugang anfordern.
+                Gib ihn auf der Seite ein, auf der du ihn angefordert hast. Er ist {{gueltig_minuten}} Minuten gültig und funktioniert nur in dem Browser, in dem du ihn angefordert hast. Gib ihn nirgendwo sonst ein und an niemanden weiter.
 
                 Hast du diese E-Mail nicht angefordert, kannst du sie einfach ignorieren.
 
@@ -397,9 +395,8 @@ enum MailTemplateKey: string
                 'gueltig_minuten' => '30',
                 'vereinsname' => AssociationName::CURRENT,
             ],
-            self::MemberAccessMagicLink => [
-                'link' => 'https://waldbad-borkheide.de/meine-mitgliedschaft?token=beispiel-token',
-                'passwort' => 'aB3x9',
+            self::MemberAccessCode => [
+                'code' => '482913',
                 'gueltig_minuten' => '30',
                 'vereinsname' => AssociationName::CURRENT,
             ],

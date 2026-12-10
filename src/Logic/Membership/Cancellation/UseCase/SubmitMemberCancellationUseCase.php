@@ -46,13 +46,12 @@ readonly class SubmitMemberCancellationUseCase
      * @param list<string> $memberIds
      */
     public function execute(
-        string $rawToken,
-        string $password,
+        string $rawSessionToken,
         array $memberIds,
         ?string $successorMemberId,
         ?string $contactRecipientMemberId,
     ): MemberAccessSessionResponse {
-        $session = $this->resolveSession->execute($rawToken, $password);
+        $session = $this->resolveSession->execute($rawSessionToken);
         $group = array_map(
             fn (MemberSelfServiceResponse $member): Member => $this->members->get($member->id),
             $session->members,
@@ -119,7 +118,7 @@ readonly class SubmitMemberCancellationUseCase
             'link' => $this->adminLinks->cancellations(),
         ]);
 
-        return $this->resolveSession->execute($rawToken, $password);
+        return $this->resolveSession->execute($rawSessionToken);
     }
 
     /**

@@ -15,8 +15,10 @@ readonly class MemberAccessTokenMapper
             tokenHash: $entity->getTokenHash(),
             expiresAt: $entity->getExpiresAt(),
             primaryMemberNumber: $entity->getPrimaryMemberNumber(),
-            passwordHash: $entity->getPasswordHash(),
+            codeHash: $entity->getCodeHash(),
             payerMemberId: $entity->getPayerMemberId(),
+            failedAttempts: $entity->getFailedAttempts(),
+            sessionHash: $entity->getSessionHash(),
         );
     }
 
@@ -28,8 +30,10 @@ readonly class MemberAccessTokenMapper
             tokenHash: $token->tokenHash,
             expiresAt: $token->expiresAt,
             primaryMemberNumber: $token->primaryMemberNumber,
-            passwordHash: $token->passwordHash,
+            codeHash: $token->codeHash,
             payerMemberId: $token->payerMemberId,
+            failedAttempts: $token->failedAttempts,
+            sessionHash: $token->sessionHash,
         );
     }
 }

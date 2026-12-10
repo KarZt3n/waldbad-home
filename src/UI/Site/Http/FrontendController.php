@@ -43,25 +43,40 @@ class FrontendController extends AbstractController
 
     /**
      * „Meine Mitgliedschaft“ (siehe `PublicMemberAccessController`, `RoutingMemberAccessLinkBuilder`)
-     * — feste Einstiegs-URL. Ist eine Seite mit der Erweiterung „Meine Mitgliedschaft“ veröffentlicht,
-     * geht es samt `?token=` dorthin weiter (so funktionieren ältere Mails); sonst zeigt die feste
-     * Route Anfrageformular bzw. Passwortabfrage selbst. Neue Mails verlinken direkt auf die Seite
-     * (siehe `RoutingMemberAccessLinkBuilder`).
+     * — feste Einstiegs-URL der Anmeldung. Ist eine Seite mit der Erweiterung „Meine Mitgliedschaft:
+     * Anmeldung“ veröffentlicht, geht es samt Query-String dorthin weiter (so funktionieren ältere
+     * Mails); sonst zeigt die feste Route Anfrageformular und Codeeingabe selbst.
      */
     #[Route('/meine-mitgliedschaft', name: 'public_member_access', methods: ['GET'])]
     public function memberAccess(Request $request): Response
     {
-        $slug = $this->extensionPage->execute(PageExtension::MemberSelfService);
-        if ($slug !== null) {
-            $target = $slug === 'startseite'
-                ? $this->generateUrl('public_home')
-                : $this->generateUrl('public_page', ['slug' => $slug]);
-            $query = $request->getQueryString();
+        return $this->extensionPageRedirect($request, PageExtension::MemberSelfService)
+            ?? $this->renderPublic('/meine-mitgliedschaft', 'Meine Mitgliedschaft');
+    }
 
-            return $this->redirect($query === null ? $target : $target.'?'.$query);
+    /**
+     * Mitgliedsdaten nach der Anmeldung — feste URL, solange keine Seite mit der Erweiterung „Meine
+     * Mitgliedschaft: Mitgliedsdaten“ veröffentlicht ist; sonst Weiterleitung dorthin.
+     */
+    #[Route('/meine-mitgliedschaft/daten', name: 'public_member_account', methods: ['GET'])]
+    public function memberAccount(Request $request): Response
+    {
+        return $this->extensionPageRedirect($request, PageExtension::MemberAccount)
+            ?? $this->renderPublic('/meine-mitgliedschaft/daten', 'Meine Mitgliedschaft');
+    }
+
+    private function extensionPageRedirect(Request $request, PageExtension $extension): ?Response
+    {
+        $slug = $this->extensionPage->execute($extension);
+        if ($slug === null) {
+            return null;
         }
+        $target = $slug === 'startseite'
+            ? $this->generateUrl('public_home')
+            : $this->generateUrl('public_page', ['slug' => $slug]);
+        $query = $request->getQueryString();
 
-        return $this->renderPublic('/meine-mitgliedschaft', 'Meine Mitgliedschaft');
+        return $this->redirect($query === null ? $target : $target.'?'.$query);
     }
 
     /**
@@ -144,6 +159,7 @@ class FrontendController extends AbstractController
                 'footerLinks' => $this->chrome->footerLinks(),
                 'socialMediaLinks' => $this->chrome->socialMediaLinks(),
                 'memberAccessPageSlug' => $this->extensionPage->execute(PageExtension::MemberSelfService),
+                'memberAccountPageSlug' => $this->extensionPage->execute(PageExtension::MemberAccount),
                 'memberMenuLinks' => $this->chrome->memberMenuLinks(),
                 'page' => $page,
             ], JSON_THROW_ON_ERROR | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE),

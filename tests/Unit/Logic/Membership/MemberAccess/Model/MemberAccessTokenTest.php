@@ -29,11 +29,43 @@ final class MemberAccessTokenTest extends TestCase
         new MemberAccessToken('id-1', 'erika@example.test', str_repeat('a', 64), new \DateTimeImmutable('+5 minutes'), '  ', 'hash-placeholder');
     }
 
-    public function testRejectsAnEmptyPasswordHash(): void
+    public function testRejectsAnEmptyCodeHash(): void
     {
         $this->expectException(BusinessRuleViolationException::class);
 
         new MemberAccessToken('id-1', 'erika@example.test', str_repeat('a', 64), new \DateTimeImmutable('+5 minutes'), 'Bad-001', '  ');
+    }
+
+    public function testRejectsNegativeFailedAttempts(): void
+    {
+        $this->expectException(BusinessRuleViolationException::class);
+
+        new MemberAccessToken('id-1', 'erika@example.test', str_repeat('a', 64), new \DateTimeImmutable('+5 minutes'), 'Bad-001', 'hash-placeholder', null, -1);
+    }
+
+    public function testIsLockedOnceTheFailedAttemptsReachTheLimit(): void
+    {
+        $token = static fn (int $failedAttempts): MemberAccessToken => new MemberAccessToken('id-1', 'erika@example.test', str_repeat('a', 64), new \DateTimeImmutable('+5 minutes'), 'Bad-001', 'hash-placeholder', null, $failedAttempts);
+
+        self::assertFalse($token(0)->isLocked());
+        self::assertFalse($token(MemberAccessToken::MAX_FAILED_ATTEMPTS - 1)->isLocked());
+        self::assertTrue($token(MemberAccessToken::MAX_FAILED_ATTEMPTS)->isLocked());
+    }
+
+    public function testRejectsAnEmptySessionHash(): void
+    {
+        $this->expectException(BusinessRuleViolationException::class);
+
+        new MemberAccessToken('id-1', 'erika@example.test', str_repeat('a', 64), new \DateTimeImmutable('+5 minutes'), 'Bad-001', 'hash-placeholder', sessionHash: ' ');
+    }
+
+    public function testIsAuthenticatedOnlyWithASession(): void
+    {
+        $pending = new MemberAccessToken('id-1', 'erika@example.test', str_repeat('a', 64), new \DateTimeImmutable('+5 minutes'), 'Bad-001', 'hash-placeholder');
+        $authenticated = new MemberAccessToken('id-1', 'erika@example.test', str_repeat('a', 64), new \DateTimeImmutable('+5 minutes'), 'Bad-001', 'hash-placeholder', sessionHash: str_repeat('b', 64));
+
+        self::assertFalse($pending->isAuthenticated());
+        self::assertTrue($authenticated->isAuthenticated());
     }
 
     public function testIsNotExpiredBeforeTheExpiryMoment(): void

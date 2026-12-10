@@ -2,16 +2,15 @@
 
 namespace App\Tests\Unit\Logic\Membership\MemberAccess\UseCase;
 
-use App\Logic\Common\AccessPasswordGeneratorInterface;
+use App\Logic\Common\AccessCodeGeneratorInterface;
 use App\Logic\Common\ClockInterface;
 use App\Logic\Common\IdentifierGeneratorInterface;
 use App\Logic\Common\SecureTokenGeneratorInterface;
 use App\Logic\Membership\Member\Manager\MemberManagerInterface;
 use App\Logic\Membership\Member\Model\Member;
-use App\Logic\Membership\MemberAccess\MemberAccessLinkBuilderInterface;
 use App\Logic\Membership\MemberAccess\Manager\MemberAccessTokenManagerInterface;
 use App\Logic\Membership\MemberAccess\Model\MemberAccessToken;
-use App\Logic\Membership\MemberAccess\Service\MemberAccessPasswordHasher;
+use App\Logic\Membership\MemberAccess\Service\MemberAccessCodeHasher;
 use App\Logic\Membership\MemberAccess\Service\MemberPayerGroupResolver;
 use App\Logic\Membership\Member\Exception\MemberNotFoundException;
 use App\Logic\Membership\MemberAccess\UseCase\RequestMemberAccessUseCase;
@@ -33,7 +32,7 @@ use Symfony\Component\Mime\Email;
 
 final class RequestMemberAccessUseCaseTest extends TestCase
 {
-    private const string PASSWORD = 'aB3x9';
+    private const string CODE = '482913';
 
     public function testDoesNothingWhenNoMemberUsesThatEmail(): void
     {
@@ -46,12 +45,11 @@ final class RequestMemberAccessUseCaseTest extends TestCase
             $members,
             $tokens,
             $this->createStub(SecureTokenGeneratorInterface::class),
-            $this->passwordGenerator(),
-            new MemberAccessPasswordHasher(),
+            $this->codeGenerator(),
+            new MemberAccessCodeHasher(),
             $this->createStub(IdentifierGeneratorInterface::class),
             $this->createStub(ClockInterface::class),
             $this->noopMailer(),
-            $this->createStub(MemberAccessLinkBuilderInterface::class),
             $this->createStub(LoggerInterface::class),
             new MemberPayerGroupResolver($members),
         ))->execute('unknown@example.test', '1990-01-01');
@@ -66,12 +64,11 @@ final class RequestMemberAccessUseCaseTest extends TestCase
             $members,
             $this->createStub(MemberAccessTokenManagerInterface::class),
             $this->createStub(SecureTokenGeneratorInterface::class),
-            $this->passwordGenerator(),
-            new MemberAccessPasswordHasher(),
+            $this->codeGenerator(),
+            new MemberAccessCodeHasher(),
             $this->createStub(IdentifierGeneratorInterface::class),
             $this->createStub(ClockInterface::class),
             $this->noopMailer(),
-            $this->createStub(MemberAccessLinkBuilderInterface::class),
             $this->createStub(LoggerInterface::class),
             new MemberPayerGroupResolver($members),
         ))->execute('not-an-email', '1990-01-01');
@@ -86,12 +83,11 @@ final class RequestMemberAccessUseCaseTest extends TestCase
             $members,
             $this->createStub(MemberAccessTokenManagerInterface::class),
             $this->createStub(SecureTokenGeneratorInterface::class),
-            $this->passwordGenerator(),
-            new MemberAccessPasswordHasher(),
+            $this->codeGenerator(),
+            new MemberAccessCodeHasher(),
             $this->createStub(IdentifierGeneratorInterface::class),
             $this->createStub(ClockInterface::class),
             $this->noopMailer(),
-            $this->createStub(MemberAccessLinkBuilderInterface::class),
             $this->createStub(LoggerInterface::class),
             new MemberPayerGroupResolver($members),
         ))->execute('erika@example.test', 'not-a-date');
@@ -113,12 +109,11 @@ final class RequestMemberAccessUseCaseTest extends TestCase
             $members,
             $tokens,
             $this->createStub(SecureTokenGeneratorInterface::class),
-            $this->passwordGenerator(),
-            new MemberAccessPasswordHasher(),
+            $this->codeGenerator(),
+            new MemberAccessCodeHasher(),
             $this->createStub(IdentifierGeneratorInterface::class),
             $this->createStub(ClockInterface::class),
             $this->noopMailer(),
-            $this->createStub(MemberAccessLinkBuilderInterface::class),
             $this->createStub(LoggerInterface::class),
             new MemberPayerGroupResolver($members),
         ))->execute('erika@example.test', '1991-02-03');
@@ -145,12 +140,11 @@ final class RequestMemberAccessUseCaseTest extends TestCase
             $members,
             $tokens,
             $this->createStub(SecureTokenGeneratorInterface::class),
-            $this->passwordGenerator(),
-            new MemberAccessPasswordHasher(),
+            $this->codeGenerator(),
+            new MemberAccessCodeHasher(),
             $this->createStub(IdentifierGeneratorInterface::class),
             $clock,
             $this->noopMailer(),
-            $this->createStub(MemberAccessLinkBuilderInterface::class),
             $this->createStub(LoggerInterface::class),
             new MemberPayerGroupResolver($members),
         ))->execute('erika@example.test', '1990-01-01');
@@ -159,17 +153,14 @@ final class RequestMemberAccessUseCaseTest extends TestCase
     /**
      * Kernstück: bei einer E-Mail-Adresse + Geburtsdatum, die zusammen zu einem Mitglied passen,
      * wird ein an dessen Haushalt (`primaryMemberNumber`) gebundener Token mit dem SHA-256-Hash des
-     * (unveränderten) Klartext-Tokens gespeichert, der Ablauf liegt 30 Minuten in der Zukunft, und
-     * die Mail enthält den vom `MemberAccessLinkBuilderInterface` gebauten Link.
+     * (unveränderten) Klartext-Tokens gespeichert, der Ablauf liegt 30 Minuten in der Zukunft. Der
+     * Token geht an den Aufrufer, die Mail enthält nur den Code — im Betreff und im Text, ohne Link.
      */
-    public function testSavesAHashedTokenAndSendsTheLinkWhenAMemberUsesThatEmail(): void
+    public function testSavesAHashedTokenReturnsItAndMailsOnlyTheCode(): void
     {
         $members = $this->createStub(MemberManagerInterface::class);
         $members->method('findByEmail')->willReturn([$this->member()]);
         $members->method('get')->willReturn($this->member());
-
-        $tokenGenerator = $this->createStub(SecureTokenGeneratorInterface::class);
-        $tokenGenerator->method('generate')->willReturn('raw-token-value');
 
         $now = new \DateTimeImmutable('2026-06-01T10:00:00+02:00');
         $clock = $this->createStub(ClockInterface::class);
@@ -185,41 +176,69 @@ final class RequestMemberAccessUseCaseTest extends TestCase
             },
         );
 
-        $linkBuilder = $this->createStub(MemberAccessLinkBuilderInterface::class);
-        $linkBuilder->method('build')->willReturn('https://example.test/meine-mitgliedschaft?token=raw-token-value');
-
         $capturedEmail = null;
-        $mailer = $this->configuredMailer($capturedEmail);
+        $codeHasher = new MemberAccessCodeHasher();
 
-        $passwordHasher = new MemberAccessPasswordHasher();
-
-        (new RequestMemberAccessUseCase(
+        $response = (new RequestMemberAccessUseCase(
             $members,
             $tokens,
-            $tokenGenerator,
-            $this->passwordGenerator(),
-            $passwordHasher,
+            $this->tokenGenerator('raw-token-value'),
+            $this->codeGenerator(),
+            $codeHasher,
             $this->identifierGenerator('token-id-1'),
             $clock,
-            $mailer,
-            $linkBuilder,
+            $this->configuredMailer($capturedEmail),
             $this->createStub(LoggerInterface::class),
             new MemberPayerGroupResolver($members),
         ))->execute('  Erika@Example.test  ', '1990-01-01');
+
+        self::assertSame('raw-token-value', $response->accessToken);
+        self::assertSame(30, $response->validMinutes);
 
         self::assertNotNull($savedToken);
         self::assertSame('erika@example.test', $savedToken->email);
         self::assertSame(hash('sha256', 'raw-token-value'), $savedToken->tokenHash);
         self::assertSame('Bad-001', $savedToken->primaryMemberNumber);
-        self::assertTrue($passwordHasher->verify(self::PASSWORD, $savedToken->passwordHash));
+        self::assertTrue($codeHasher->verify(self::CODE, $savedToken->codeHash));
+        self::assertSame(0, $savedToken->failedAttempts);
         self::assertEquals($now->modify('+30 minutes'), $savedToken->expiresAt);
 
         self::assertNotNull($capturedEmail);
-        self::assertStringContainsString('https://example.test/meine-mitgliedschaft?token=raw-token-value', (string) $capturedEmail->getTextBody());
-        self::assertStringContainsString(self::PASSWORD, (string) $capturedEmail->getTextBody());
+        self::assertStringStartsWith(self::CODE.' ', (string) $capturedEmail->getSubject());
+        self::assertStringContainsString(self::CODE, (string) $capturedEmail->getTextBody());
         self::assertStringContainsString('30 Minuten', (string) $capturedEmail->getTextBody());
+        self::assertStringNotContainsString('raw-token-value', (string) $capturedEmail->getTextBody());
+        self::assertStringNotContainsString('http', (string) $capturedEmail->getTextBody());
         // Bis die Domain bei Brevo authentifiziert ist, über den regulären SMTP-Versand (siehe `MailDelivery`).
         self::assertSame('main', $capturedEmail->getHeaders()->get('X-Transport')?->getBodyAsString());
+    }
+
+    /**
+     * Passen die Angaben zu keinem Mitglied, kommt trotzdem ein Token zurück — nur gespeichert wird
+     * er nicht, und es geht keine Mail raus. So verrät die Antwort nicht, ob die Angaben passen.
+     */
+    public function testReturnsAnUnsavedTokenWhenNothingMatches(): void
+    {
+        $members = $this->createStub(MemberManagerInterface::class);
+        $members->method('findByEmail')->willReturn([]);
+        $tokens = $this->createMock(MemberAccessTokenManagerInterface::class);
+        $tokens->expects(self::never())->method('save');
+
+        $response = (new RequestMemberAccessUseCase(
+            $members,
+            $tokens,
+            $this->tokenGenerator('decoy-token'),
+            $this->codeGenerator(),
+            new MemberAccessCodeHasher(),
+            $this->createStub(IdentifierGeneratorInterface::class),
+            $this->createStub(ClockInterface::class),
+            $this->noopMailer(),
+            $this->createStub(LoggerInterface::class),
+            new MemberPayerGroupResolver($members),
+        ))->execute('unknown@example.test', '1990-01-01');
+
+        self::assertSame('decoy-token', $response->accessToken);
+        self::assertSame(30, $response->validMinutes);
     }
 
     public function testLogsInsteadOfThrowingWhenSomethingFails(): void
@@ -234,12 +253,11 @@ final class RequestMemberAccessUseCaseTest extends TestCase
             $members,
             $this->createStub(MemberAccessTokenManagerInterface::class),
             $this->createStub(SecureTokenGeneratorInterface::class),
-            $this->passwordGenerator(),
-            new MemberAccessPasswordHasher(),
+            $this->codeGenerator(),
+            new MemberAccessCodeHasher(),
             $this->createStub(IdentifierGeneratorInterface::class),
             $this->createStub(ClockInterface::class),
             $this->noopMailer(),
-            $this->createStub(MemberAccessLinkBuilderInterface::class),
             $logger,
             new MemberPayerGroupResolver($members),
         ))->execute('erika@example.test', '1990-01-01');
@@ -272,12 +290,11 @@ final class RequestMemberAccessUseCaseTest extends TestCase
             $members,
             $tokens,
             $this->createStub(SecureTokenGeneratorInterface::class),
-            $this->passwordGenerator(),
-            new MemberAccessPasswordHasher(),
+            $this->codeGenerator(),
+            new MemberAccessCodeHasher(),
             $this->createStub(IdentifierGeneratorInterface::class),
             $clock,
             $this->configuredMailer($capturedEmail),
-            $this->createStub(MemberAccessLinkBuilderInterface::class),
             $this->createStub(LoggerInterface::class),
             new MemberPayerGroupResolver($members),
         ))->execute('erika@example.test', '1990-01-01');
@@ -378,12 +395,11 @@ final class RequestMemberAccessUseCaseTest extends TestCase
             $members,
             $tokens,
             $this->createStub(SecureTokenGeneratorInterface::class),
-            $this->passwordGenerator(),
-            new MemberAccessPasswordHasher(),
+            $this->codeGenerator(),
+            new MemberAccessCodeHasher(),
             $this->createStub(IdentifierGeneratorInterface::class),
             $clock,
             $this->noopMailer(),
-            $this->createStub(MemberAccessLinkBuilderInterface::class),
             $this->createStub(LoggerInterface::class),
             new MemberPayerGroupResolver($members),
         ))->execute('erika@example.test', $birthDate);
@@ -435,10 +451,18 @@ final class RequestMemberAccessUseCaseTest extends TestCase
         );
     }
 
-    private function passwordGenerator(): AccessPasswordGeneratorInterface
+    private function codeGenerator(): AccessCodeGeneratorInterface
     {
-        $generator = $this->createStub(AccessPasswordGeneratorInterface::class);
-        $generator->method('generate')->willReturn(self::PASSWORD);
+        $generator = $this->createStub(AccessCodeGeneratorInterface::class);
+        $generator->method('generate')->willReturn(self::CODE);
+
+        return $generator;
+    }
+
+    private function tokenGenerator(string $token): SecureTokenGeneratorInterface
+    {
+        $generator = $this->createStub(SecureTokenGeneratorInterface::class);
+        $generator->method('generate')->willReturn($token);
 
         return $generator;
     }

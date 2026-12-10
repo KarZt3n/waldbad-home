@@ -6,29 +6,41 @@ use App\Logic\Membership\Cancellation\UseCase\SubmitMemberCancellationUseCase;
 use App\Logic\Membership\MemberAccess\Dto\MemberAccessSessionResponse;
 use App\Logic\Membership\MemberAccess\Dto\MemberSelfServiceResponse;
 use App\Logic\Membership\MemberAccess\UseCase\RequestMemberAccessUseCase;
+use App\Logic\Membership\MemberAccess\Exception\InvalidMemberAccessTokenException;
+use App\Logic\Membership\MemberAccess\UseCase\EndMemberAccessSessionUseCase;
 use App\Logic\Membership\MemberAccess\UseCase\ResolveMemberAccessSessionUseCase;
 use App\Logic\Membership\MemberAccess\UseCase\SetMemberEmailConsentSelfServiceUseCase;
 use App\Logic\Membership\MemberAccess\UseCase\UpdateMemberSelfServiceContactUseCase;
+use App\Logic\Membership\MemberAccess\UseCase\VerifyMemberAccessCodeUseCase;
 use App\Logic\Membership\MemberMessage\UseCase\SendMemberMessageUseCase;
 use App\UI\Common\RateLimit\RateLimitMessage;
+use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\Routing\Attribute\Route;
 
 /**
- * „Meine Mitgliedschaft": ein per E-Mail-Adresse angeforderter, 30 Minuten gültiger Zugangslink
- * (siehe `RequestMemberAccessUseCase`), über den die eigenen — nur lesbaren — Mitgliedsdaten
- * eingesehen (`ResolveMemberAccessSessionUseCase`) und eine Nachricht an den Verein gesendet werden
- * kann (`SendMemberMessageUseCase`), sowie Kontaktdaten und E-Mail-Einwilligung pflegen kann
- * (`UpdateMemberSelfServiceContactUseCase`, `SetMemberEmailConsentSelfServiceUseCase`). Komplett
- * ohne Login/Session: jeder Aufruf prüft den Token erneut.
+ * „Meine Mitgliedschaft": Zugang per E-Mail-Adresse und Geburtsdatum anfordern (siehe
+ * `RequestMemberAccessUseCase`) — der Token geht als Antwort an den anfragenden Browser, der
+ * sechsstellige Code per Mail. Mit beidem wird einmalig angemeldet (`VerifyMemberAccessCodeUseCase`);
+ * danach trägt ein httpOnly-Cookie die Sitzung, mit der die eigenen Mitgliedsdaten eingesehen
+ * (`ResolveMemberAccessSessionUseCase`), eine Nachricht gesendet (`SendMemberMessageUseCase`),
+ * Kontaktdaten und E-Mail-Einwilligung gepflegt (`UpdateMemberSelfServiceContactUseCase`,
+ * `SetMemberEmailConsentSelfServiceUseCase`) und Mitgliedschaften gekündigt werden.
+ *
+ * Das Cookie ist `SameSite=Strict` und gilt nur für diese API: Anfragen von fremden Seiten tragen es
+ * nicht mit, deshalb braucht es hier kein zusätzliches CSRF-Token.
  */
-#[Route('/api/public/v1/member-access')]
+#[Route(self::PATH)]
 readonly class PublicMemberAccessController
 {
+    private const string PATH = '/api/public/v1/member-access';
+    private const string SESSION_COOKIE = 'member_access_session';
+
     public function __construct(
         private RateLimiterFactory $memberAccessRequestLimiter,
         private RateLimiterFactory $memberAccessSessionLimiter,
@@ -38,8 +50,8 @@ readonly class PublicMemberAccessController
     }
 
     /**
-     * Fordert einen Zugangslink an. Antwortet absichtlich immer gleich (auch wenn die Kombination
-     * aus E-Mail-Adresse und Geburtsdatum zu keinem Mitglied gehört) — siehe
+     * Fordert einen Zugangscode an. Antwortet absichtlich immer gleich, samt Token (auch wenn die
+     * Kombination aus E-Mail-Adresse und Geburtsdatum zu keinem Mitglied gehört) — siehe
      * `RequestMemberAccessUseCase`.
      */
     #[Route('/tokens', name: 'api_public_member_access_request', methods: ['POST'])]
@@ -57,25 +69,26 @@ readonly class PublicMemberAccessController
             throw new TooManyRequestsHttpException($retryAfterSeconds, RateLimitMessage::exceeded($retryAfterSeconds));
         }
 
-        $useCase->execute($email, $birthDate);
+        $access = $useCase->execute($email, $birthDate);
 
         return new JsonResponse([
-            'message' => 'Falls diese E-Mail-Adresse als Mitglied hinterlegt ist, wurde soeben ein Zugangslink verschickt.',
+            'message' => 'Falls die Angaben zu einer Mitgliedschaft passen, haben wir dir soeben einen Code geschickt.',
+            'accessToken' => $access->accessToken,
+            'validMinutes' => $access->validMinutes,
         ], JsonResponse::HTTP_ACCEPTED);
     }
 
     /**
-     * Löst einen Token in die zugehörigen Mitgliedsdaten auf. Verlangt zusätzlich zum Token das per
-     * Mail mitgeschickte Passwort (siehe `MemberAccessToken`) — ohne Unterschied in der
-     * Fehlermeldung, welcher der beiden Faktoren nicht passt.
+     * Meldet mit Token und dem Code aus der Mail an und setzt das Sitzungs-Cookie — ohne Unterschied
+     * in der Fehlermeldung, was nicht passt.
      */
-    #[Route('/sessions', name: 'api_public_member_access_session', methods: ['POST'])]
-    public function resolveSession(Request $request, ResolveMemberAccessSessionUseCase $useCase): JsonResponse
+    #[Route('/sessions', name: 'api_public_member_access_login', methods: ['POST'])]
+    public function logIn(Request $request, VerifyMemberAccessCodeUseCase $useCase): JsonResponse
     {
         $token = trim($request->getPayload()->getString('token'));
-        $password = trim($request->getPayload()->getString('password'));
-        if ($token === '' || $password === '') {
-            throw new BadRequestHttpException('Token und Passwort sind erforderlich.');
+        $code = self::normalizedCode($request->getPayload()->getString('code'));
+        if ($token === '' || $code === '') {
+            throw new BadRequestHttpException('Token und Code sind erforderlich.');
         }
 
         $limit = $this->memberAccessSessionLimiter->create($request->getClientIp() ?? 'unknown')->consume();
@@ -84,22 +97,53 @@ readonly class PublicMemberAccessController
             throw new TooManyRequestsHttpException($retryAfterSeconds, RateLimitMessage::exceeded($retryAfterSeconds));
         }
 
-        return new JsonResponse($this->sessionToArray($useCase->execute($token, $password)));
+        $login = $useCase->execute($token, $code);
+        $response = new JsonResponse(['expiresAt' => $login->expiresAt->format(\DateTimeInterface::ATOM)]);
+        $response->headers->setCookie(Cookie::create(
+            name: self::SESSION_COOKIE,
+            value: $login->rawSessionToken,
+            expire: $login->expiresAt,
+            path: self::PATH,
+            secure: $request->isSecure(),
+            httpOnly: true,
+            sameSite: Cookie::SAMESITE_STRICT,
+        ));
+
+        return $response;
+    }
+
+    /** Die Mitgliedsdaten der angemeldeten Sitzung. */
+    #[Route('/session', name: 'api_public_member_access_session', methods: ['GET'])]
+    public function session(Request $request, ResolveMemberAccessSessionUseCase $useCase): JsonResponse
+    {
+        return new JsonResponse($this->sessionToArray($useCase->execute(self::sessionToken($request))));
+    }
+
+    #[Route('/session', name: 'api_public_member_access_logout', methods: ['DELETE'])]
+    public function logOut(Request $request, EndMemberAccessSessionUseCase $useCase): Response
+    {
+        $sessionToken = trim($request->cookies->getString(self::SESSION_COOKIE));
+        if ($sessionToken !== '') {
+            $useCase->execute($sessionToken);
+        }
+        $response = new Response(status: Response::HTTP_NO_CONTENT);
+        $response->headers->clearCookie(self::SESSION_COOKIE, self::PATH, secure: $request->isSecure(), httpOnly: true, sameSite: Cookie::SAMESITE_STRICT);
+
+        return $response;
     }
 
     /**
-     * Sendet eine Nachricht an den Verein, gebunden an ein über den Token erreichbares Mitglied.
+     * Sendet eine Nachricht an den Verein, gebunden an ein über die Anmeldung erreichbares Mitglied.
      */
     #[Route('/messages', name: 'api_public_member_access_message', methods: ['POST'])]
     public function sendMessage(Request $request, SendMemberMessageUseCase $useCase): JsonResponse
     {
         $data = $request->getPayload();
-        $token = trim($data->getString('token'));
-        $password = trim($data->getString('password'));
+        $sessionToken = self::sessionToken($request);
         $memberId = trim($data->getString('memberId'));
         $message = trim($data->getString('message'));
-        if ($token === '' || $password === '' || $memberId === '' || $message === '') {
-            throw new BadRequestHttpException('Token, Passwort, Mitglied und Nachricht sind erforderlich.');
+        if ($memberId === '' || $message === '') {
+            throw new BadRequestHttpException('Mitglied und Nachricht sind erforderlich.');
         }
         if (mb_strlen($message) > 4000) {
             throw new BadRequestHttpException('Die Nachricht überschreitet die erlaubte Länge.');
@@ -111,7 +155,7 @@ readonly class PublicMemberAccessController
             throw new TooManyRequestsHttpException($retryAfterSeconds, RateLimitMessage::exceeded($retryAfterSeconds));
         }
 
-        $useCase->execute($token, $password, $memberId, $message);
+        $useCase->execute($sessionToken, $memberId, $message);
 
         return new JsonResponse([
             'message' => 'Vielen Dank. Deine Nachricht wurde übermittelt.',
@@ -119,7 +163,7 @@ readonly class PublicMemberAccessController
     }
 
     /**
-     * Aktualisiert Vor-/Nachname, Anschrift und Kontaktdaten eines über den Token erreichbaren
+     * Aktualisiert Vor-/Nachname, Anschrift und Kontaktdaten eines über die Anmeldung erreichbaren
      * Mitglieds; optional (`applyAddressToHousehold`) wird die neue Anschrift auf den ganzen
      * Haushalt übertragen.
      */
@@ -127,15 +171,14 @@ readonly class PublicMemberAccessController
     public function updateContact(Request $request, UpdateMemberSelfServiceContactUseCase $useCase): JsonResponse
     {
         $data = $request->getPayload();
-        $token = trim($data->getString('token'));
-        $password = trim($data->getString('password'));
+        $sessionToken = self::sessionToken($request);
         $memberId = trim($data->getString('memberId'));
         $firstName = trim($data->getString('firstName'));
         $lastName = trim($data->getString('lastName'));
         $street = trim($data->getString('street'));
         $postalCode = trim($data->getString('postalCode'));
         $city = trim($data->getString('city'));
-        if ($token === '' || $password === '' || $memberId === '' || $firstName === '' || $lastName === '' || $street === '' || $postalCode === '' || $city === '') {
+        if ($memberId === '' || $firstName === '' || $lastName === '' || $street === '' || $postalCode === '' || $city === '') {
             throw new BadRequestHttpException('Vorname, Nachname und Anschrift sind erforderlich.');
         }
 
@@ -146,8 +189,7 @@ readonly class PublicMemberAccessController
         }
 
         $session = $useCase->execute(
-            $token,
-            $password,
+            $sessionToken,
             $memberId,
             $firstName,
             $lastName,
@@ -163,18 +205,17 @@ readonly class PublicMemberAccessController
     }
 
     /**
-     * Setzt die E-Mail-Einwilligung eines über den Token erreichbaren Mitglieds — direkt, ohne
+     * Setzt die E-Mail-Einwilligung eines über die Anmeldung erreichbaren Mitglieds — direkt, ohne
      * Doppel-Opt-in (siehe `SetMemberEmailConsentSelfServiceUseCase`).
      */
     #[Route('/email-consent', name: 'api_public_member_access_email_consent', methods: ['POST'])]
     public function setEmailConsent(Request $request, SetMemberEmailConsentSelfServiceUseCase $useCase): JsonResponse
     {
         $data = $request->getPayload();
-        $token = trim($data->getString('token'));
-        $password = trim($data->getString('password'));
+        $sessionToken = self::sessionToken($request);
         $memberId = trim($data->getString('memberId'));
-        if ($token === '' || $password === '' || $memberId === '') {
-            throw new BadRequestHttpException('Token, Passwort und Mitglied sind erforderlich.');
+        if ($memberId === '') {
+            throw new BadRequestHttpException('Das Mitglied ist erforderlich.');
         }
 
         $limit = $this->memberSelfServiceUpdateLimiter->create($request->getClientIp() ?? 'unknown')->consume();
@@ -183,21 +224,20 @@ readonly class PublicMemberAccessController
             throw new TooManyRequestsHttpException($retryAfterSeconds, RateLimitMessage::exceeded($retryAfterSeconds));
         }
 
-        $session = $useCase->execute($token, $password, $memberId, $data->getBoolean('granted'));
+        $session = $useCase->execute($sessionToken, $memberId, $data->getBoolean('granted'));
 
         return new JsonResponse($this->sessionToArray($session));
     }
 
     /**
-     * Kündigt die Mitgliedschaft eines über den Token erreichbaren Mitglieds; wirksam erst nach
+     * Kündigt die Mitgliedschaft eines über die Anmeldung erreichbaren Mitglieds; wirksam erst nach
      * Bestätigung durch die Mitgliederverwaltung (siehe `SubmitMemberCancellationUseCase`).
      */
     #[Route('/cancellations', name: 'api_public_member_access_cancellation', methods: ['POST'])]
     public function cancel(Request $request, SubmitMemberCancellationUseCase $useCase): JsonResponse
     {
         $data = $request->getPayload();
-        $token = trim($data->getString('token'));
-        $password = trim($data->getString('password'));
+        $sessionToken = self::sessionToken($request);
         $memberIds = [];
         foreach ($data->all('memberIds') as $memberId) {
             if (!is_string($memberId) || trim($memberId) === '') {
@@ -205,8 +245,8 @@ readonly class PublicMemberAccessController
             }
             $memberIds[] = trim($memberId);
         }
-        if ($token === '' || $password === '' || $memberIds === []) {
-            throw new BadRequestHttpException('Token, Passwort und Mitglieder sind erforderlich.');
+        if ($memberIds === []) {
+            throw new BadRequestHttpException('Bitte wähle mindestens ein Mitglied aus.');
         }
 
         $limit = $this->memberSelfServiceUpdateLimiter->create($request->getClientIp() ?? 'unknown')->consume();
@@ -219,12 +259,27 @@ readonly class PublicMemberAccessController
         $contactRecipientMemberId = trim($data->getString('contactRecipientMemberId'));
 
         return new JsonResponse($this->sessionToArray($useCase->execute(
-            $token,
-            $password,
+            $sessionToken,
             $memberIds,
             $successorMemberId === '' ? null : $successorMemberId,
             $contactRecipientMemberId === '' ? null : $contactRecipientMemberId,
         )));
+    }
+
+    private static function sessionToken(Request $request): string
+    {
+        $sessionToken = trim($request->cookies->getString(self::SESSION_COOKIE));
+        if ($sessionToken === '') {
+            throw new InvalidMemberAccessTokenException();
+        }
+
+        return $sessionToken;
+    }
+
+    /** Leerzeichen und Bindestriche, wie sie beim Kopieren aus der Mail entstehen können, zählen nicht. */
+    private static function normalizedCode(string $code): string
+    {
+        return preg_replace('/[\s-]+/u', '', $code) ?? '';
     }
 
     /**

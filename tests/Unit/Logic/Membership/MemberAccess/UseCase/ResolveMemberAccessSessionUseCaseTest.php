@@ -20,7 +20,6 @@ use App\Logic\Membership\MemberAccess\Exception\InvalidMemberAccessTokenExceptio
 use App\Logic\Membership\MemberAccess\Dto\WorkAssignmentCreditResponse;
 use App\Logic\Membership\MemberAccess\Manager\MemberAccessTokenManagerInterface;
 use App\Logic\Membership\MemberAccess\Model\MemberAccessToken;
-use App\Logic\Membership\MemberAccess\Service\MemberAccessPasswordHasher;
 use App\Logic\Membership\MemberAccess\Service\MemberPayerGroupResolver;
 use App\Logic\Membership\Cancellation\Manager\MemberCancellationManagerInterface;
 use App\Logic\Membership\MemberAccess\Service\WorkAssignmentCreditCalculator;
@@ -31,52 +30,37 @@ use PHPUnit\Framework\TestCase;
 final class ResolveMemberAccessSessionUseCaseTest extends TestCase
 {
     private const string NOW = '2026-06-01T10:00:00+02:00';
-    private const string PASSWORD = 'aB3x9';
 
-    public function testThrowsForAnUnknownToken(): void
+    public function testThrowsForAnUnknownSession(): void
     {
         $tokens = $this->createStub(MemberAccessTokenManagerInterface::class);
-        $tokens->method('findByHash')->willReturn(null);
+        $tokens->method('findBySessionHash')->willReturn(null);
 
         $this->expectException(InvalidMemberAccessTokenException::class);
 
-        $this->useCase($tokens)->execute('raw-token', self::PASSWORD);
+        $this->useCase($tokens)->execute('raw-session');
     }
 
-    public function testThrowsForAnExpiredToken(): void
+    public function testThrowsForAnExpiredSession(): void
     {
         $tokens = $this->createStub(MemberAccessTokenManagerInterface::class);
-        $tokens->method('findByHash')->willReturn($this->token(new \DateTimeImmutable('2026-06-01T09:59:59+02:00')));
+        $tokens->method('findBySessionHash')->willReturn($this->token(new \DateTimeImmutable('2026-06-01T09:59:59+02:00')));
 
         $this->expectException(InvalidMemberAccessTokenException::class);
 
-        $this->useCase($tokens)->execute('raw-token', self::PASSWORD);
-    }
-
-    /**
-     * Derselbe Fehler wie bei einem unbekannten/abgelaufenen Token — es darf nicht erkennbar sein,
-     * welcher der beiden Faktoren (Token/Passwort) nicht gepasst hat.
-     */
-    public function testThrowsForAWrongPassword(): void
-    {
-        $tokens = $this->createStub(MemberAccessTokenManagerInterface::class);
-        $tokens->method('findByHash')->willReturn($this->token(new \DateTimeImmutable('2026-06-01T10:05:00+02:00')));
-
-        $this->expectException(InvalidMemberAccessTokenException::class);
-
-        $this->useCase($tokens)->execute('raw-token', 'wrong-password');
+        $this->useCase($tokens)->execute('raw-session');
     }
 
     public function testThrowsWhenNoMemberInTheHouseholdExistsAnymore(): void
     {
         $tokens = $this->createStub(MemberAccessTokenManagerInterface::class);
-        $tokens->method('findByHash')->willReturn($this->token(new \DateTimeImmutable('2026-06-01T10:05:00+02:00')));
+        $tokens->method('findBySessionHash')->willReturn($this->token(new \DateTimeImmutable('2026-06-01T10:05:00+02:00')));
         $members = $this->createStub(MemberManagerInterface::class);
         $members->method('findByPrimaryMemberNumber')->willReturn([]);
 
         $this->expectException(InvalidMemberAccessTokenException::class);
 
-        $this->useCase($tokens, $members)->execute('raw-token', self::PASSWORD);
+        $this->useCase($tokens, $members)->execute('raw-session');
     }
 
     /**
@@ -86,7 +70,7 @@ final class ResolveMemberAccessSessionUseCaseTest extends TestCase
     public function testOnlyReturnsActiveHouseholdMembers(): void
     {
         $tokens = $this->createStub(MemberAccessTokenManagerInterface::class);
-        $tokens->method('findByHash')->willReturn($this->token(new \DateTimeImmutable('2026-06-01T10:05:00+02:00')));
+        $tokens->method('findBySessionHash')->willReturn($this->token(new \DateTimeImmutable('2026-06-01T10:05:00+02:00')));
         $members = $this->createStub(MemberManagerInterface::class);
         $members->method('findByPrimaryMemberNumber')->willReturn([
             $this->member('active', null),
@@ -97,7 +81,7 @@ final class ResolveMemberAccessSessionUseCaseTest extends TestCase
         $settings = $this->createStub(ContributionRateSettingsManagerInterface::class);
         $settings->method('get')->willReturn(new ContributionRateSettings(null));
 
-        $session = $this->useCase($tokens, $members, null, $settings)->execute('raw-token', self::PASSWORD);
+        $session = $this->useCase($tokens, $members, null, $settings)->execute('raw-session');
 
         self::assertSame(['active', 'leaving'], array_map(static fn ($member): string => $member->id, $session->members));
     }
@@ -105,13 +89,13 @@ final class ResolveMemberAccessSessionUseCaseTest extends TestCase
     public function testThrowsWhenEveryHouseholdMemberHasLeft(): void
     {
         $tokens = $this->createStub(MemberAccessTokenManagerInterface::class);
-        $tokens->method('findByHash')->willReturn($this->token(new \DateTimeImmutable('2026-06-01T10:05:00+02:00')));
+        $tokens->method('findBySessionHash')->willReturn($this->token(new \DateTimeImmutable('2026-06-01T10:05:00+02:00')));
         $members = $this->createStub(MemberManagerInterface::class);
         $members->method('findByPrimaryMemberNumber')->willReturn([$this->member('left', null, new \DateTimeImmutable('2026-05-31'))]);
 
         $this->expectException(InvalidMemberAccessTokenException::class);
 
-        $this->useCase($tokens, $members)->execute('raw-token', self::PASSWORD);
+        $this->useCase($tokens, $members)->execute('raw-session');
     }
 
     /**
@@ -123,9 +107,9 @@ final class ResolveMemberAccessSessionUseCaseTest extends TestCase
     public function testReturnsTheHouseholdWithResolvedContributionRateLabel(): void
     {
         $tokens = $this->createMock(MemberAccessTokenManagerInterface::class);
-        $tokens->expects(self::once())->method('findByHash')
+        $tokens->expects(self::once())->method('findBySessionHash')
             ->willReturnCallback(function (string $hash) {
-                self::assertSame(hash('sha256', 'raw-token'), $hash);
+                self::assertSame(hash('sha256', 'raw-session'), $hash);
 
                 return $this->token(new \DateTimeImmutable('2026-06-01T10:05:00+02:00'));
             });
@@ -142,7 +126,7 @@ final class ResolveMemberAccessSessionUseCaseTest extends TestCase
         $credit = $this->createStub(WorkAssignmentCreditCalculator::class);
         $credit->method('calculate')->willReturn(new WorkAssignmentCreditResponse('2026-01-01', '2027-01-01', 0, 0, 5, 300, 0, 0));
 
-        $session = $this->useCase($tokens, $members, $rates, $settings, $credit)->execute('raw-token', self::PASSWORD);
+        $session = $this->useCase($tokens, $members, $rates, $settings, $credit)->execute('raw-session');
 
         self::assertSame('erika@example.test', $session->email);
         self::assertCount(1, $session->members);
@@ -158,7 +142,7 @@ final class ResolveMemberAccessSessionUseCaseTest extends TestCase
     public function testContributionRatesValidFromIsNullWhenNeverSet(): void
     {
         $tokens = $this->createStub(MemberAccessTokenManagerInterface::class);
-        $tokens->method('findByHash')->willReturn($this->token(new \DateTimeImmutable('2026-06-01T10:05:00+02:00')));
+        $tokens->method('findBySessionHash')->willReturn($this->token(new \DateTimeImmutable('2026-06-01T10:05:00+02:00')));
 
         $members = $this->createStub(MemberManagerInterface::class);
         $members->method('findByPrimaryMemberNumber')->willReturn([$this->member('member-1', ContributionCategory::IndividualSenior)]);
@@ -166,7 +150,7 @@ final class ResolveMemberAccessSessionUseCaseTest extends TestCase
         $settings = $this->createStub(ContributionRateSettingsManagerInterface::class);
         $settings->method('get')->willReturn(new ContributionRateSettings(null));
 
-        $session = $this->useCase($tokens, $members, null, $settings)->execute('raw-token', self::PASSWORD);
+        $session = $this->useCase($tokens, $members, null, $settings)->execute('raw-session');
 
         self::assertNull($session->contributionRatesValidFrom);
     }
@@ -192,7 +176,6 @@ final class ResolveMemberAccessSessionUseCaseTest extends TestCase
             $rates ?? $this->createStub(ContributionRateManagerInterface::class),
             $settings ?? $this->createStub(ContributionRateSettingsManagerInterface::class),
             $workAssignmentCredit ?? $defaultCredit,
-            new MemberAccessPasswordHasher(),
             $clock,
             new MemberPayerGroupResolver($members),
             $this->createStub(MemberCancellationManagerInterface::class),
@@ -207,8 +190,9 @@ final class ResolveMemberAccessSessionUseCaseTest extends TestCase
             hash('sha256', 'raw-token'),
             $expiresAt,
             'Bad-001',
-            password_hash(self::PASSWORD, PASSWORD_DEFAULT),
+            'code-hash',
             $payerMemberId,
+            sessionHash: hash('sha256', 'raw-session'),
         );
     }
 
@@ -223,7 +207,7 @@ final class ResolveMemberAccessSessionUseCaseTest extends TestCase
     public function testFollowsAPayerRoleHandedOverAfterTheAccessWasRequested(): void
     {
         $tokens = $this->createStub(MemberAccessTokenManagerInterface::class);
-        $tokens->method('findByHash')->willReturn($this->token(new \DateTimeImmutable('2026-06-01T10:05:00+02:00'), 'vanessa'));
+        $tokens->method('findBySessionHash')->willReturn($this->token(new \DateTimeImmutable('2026-06-01T10:05:00+02:00'), 'vanessa'));
         $members = $this->createMock(MemberManagerInterface::class);
         $members->method('get')->willReturnCallback(fn (string $id): Member => match ($id) {
             'vanessa' => $this->member('vanessa', null, payerMemberId: 'nachfolge'),
@@ -236,7 +220,7 @@ final class ResolveMemberAccessSessionUseCaseTest extends TestCase
         $settings = $this->createStub(ContributionRateSettingsManagerInterface::class);
         $settings->method('get')->willReturn(new ContributionRateSettings(null));
 
-        $session = $this->useCase($tokens, $members, null, $settings)->execute('raw-token', self::PASSWORD);
+        $session = $this->useCase($tokens, $members, null, $settings)->execute('raw-session');
 
         self::assertSame(['nachfolge', 'vanessa', 'kind'], array_map(static fn ($member): string => $member->id, $session->members));
         self::assertNull($session->members[0]->payerName);
@@ -246,7 +230,7 @@ final class ResolveMemberAccessSessionUseCaseTest extends TestCase
     public function testShowsOnlyThePayerAndTheMembersHePaysFor(): void
     {
         $tokens = $this->createStub(MemberAccessTokenManagerInterface::class);
-        $tokens->method('findByHash')->willReturn($this->token(new \DateTimeImmutable('2026-06-01T10:05:00+02:00'), 'karsten'));
+        $tokens->method('findBySessionHash')->willReturn($this->token(new \DateTimeImmutable('2026-06-01T10:05:00+02:00'), 'karsten'));
         $members = $this->createMock(MemberManagerInterface::class);
         $members->expects(self::never())->method('findByPrimaryMemberNumber');
         $members->method('get')->willReturn($this->member('karsten', null));
@@ -257,7 +241,7 @@ final class ResolveMemberAccessSessionUseCaseTest extends TestCase
         $settings = $this->createStub(ContributionRateSettingsManagerInterface::class);
         $settings->method('get')->willReturn(new ContributionRateSettings(null));
 
-        $session = $this->useCase($tokens, $members, null, $settings)->execute('raw-token', self::PASSWORD);
+        $session = $this->useCase($tokens, $members, null, $settings)->execute('raw-session');
 
         self::assertSame(['karsten', 'kind-1', 'kind-2'], array_map(static fn ($member): string => $member->id, $session->members));
     }

@@ -23,8 +23,8 @@ services:
         arguments:
             $tokenGenerator: '@App\Data\Common\RandomSecureTokenGenerator'
 
-    # Ersetzt den echten, zufälligen Passwort-Generator (zweiter Faktor neben dem Token, siehe
-    # MemberAccessToken): Funktionstests können das erzeugte Passwort so vorhersagen.
-    App\Tests\Support\FixedAccessPasswordGenerator:
+    # Ersetzt den echten, zufälligen Code-Generator (Code aus der Zugangsmail, siehe
+    # MemberAccessToken): Funktionstests können den erzeugten Code so vorhersagen.
+    App\Tests\Support\FixedAccessCodeGenerator:
         autowire: true
-    App\Logic\Common\AccessPasswordGeneratorInterface: '@App\Tests\Support\FixedAccessPasswordGenerator'
+    App\Logic\Common\AccessCodeGeneratorInterface: '@App\Tests\Support\FixedAccessCodeGenerator'

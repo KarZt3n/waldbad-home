@@ -11,7 +11,7 @@ use App\Logic\IdentityAccess\User\UseCase\CreateUserUseCase;
 use App\Data\Membership\ContributionRate\Entity\ContributionRateEntity;
 use App\Data\Membership\Member\Entity\MemberNumberSequenceEntity;
 use App\Logic\Membership\Cancellation\Service\CancellationExitDate;
-use App\Tests\Support\FixedAccessPasswordGenerator;
+use App\Tests\Support\FixedAccessCodeGenerator;
 use App\Tests\Support\FixedSecureTokenGenerator;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -22,7 +22,7 @@ use Symfony\Component\Mime\Email;
 /**
  * End-to-End-Abdeckung für „Meine Mitgliedschaft" (`PublicMemberAccessController`,
  * `AdminMemberMessageController`): Zugang per E-Mail anfordern → über den (im Testumfeld über
- * `FixedSecureTokenGenerator`/`FixedAccessPasswordGenerator` vorhersagbaren) Token + Passwort die
+ * `FixedSecureTokenGenerator`/`FixedAccessCodeGenerator` vorhersagbaren) Token + Code die
  * eigenen Daten einsehen → eine Nachricht senden → die Nachricht im Admin-Bereich wiederfinden.
  */
 final class MemberSelfServiceWorkflowTest extends WebTestCase
@@ -82,33 +82,41 @@ final class MemberSelfServiceWorkflowTest extends WebTestCase
         }
     }
 
-    /** Zugangsmails verlinken auf die Seite mit der Erweiterung „Meine Mitgliedschaft“ unter ihrem Slug. */
-    public function testAccessMailLinksToPageWithMemberSelfServiceExtension(): void
+    /**
+     * Der Token geht nur an den anfragenden Browser, die Mail enthält nur den Code (im Betreff und im
+     * Text) und keinen Link mit Token.
+     */
+    public function testRequestReturnsTheTokenAndMailsOnlyTheCode(): void
     {
         $csrfToken = $this->loginAsSuperAdmin();
         $this->createMember($csrfToken, 'erika@example.test');
-        $this->client->jsonRequest('POST', '/api/admin/v1/pages', [
-            'title' => 'Mein Zugang',
-            'slug' => 'mein-zugang',
-            'navigationLabel' => 'Mein Zugang',
-            'parentId' => null,
-            'blocks' => [['type' => 'extension', 'extensionKey' => 'member_self_service']],
-            'visible' => true,
-            'showInNavigation' => false,
-            'navigationPosition' => 0,
-            'seoTitle' => 'Mein Zugang',
-        ], server: ['HTTP_X_CSRF_TOKEN' => $csrfToken]);
-        self::assertResponseStatusCodeSame(201);
-        $pageId = $this->string($this->responseData(), 'id');
-        $this->client->jsonRequest('POST', '/api/admin/v1/pages/'.$pageId.'/publish', [], ['HTTP_X_CSRF_TOKEN' => $csrfToken]);
-        self::assertResponseIsSuccessful();
+        $this->client->request('GET', '/');
 
         $this->client->jsonRequest('POST', '/api/public/v1/member-access/tokens', ['email' => 'erika@example.test', 'birthDate' => '1990-06-15']);
         self::assertResponseStatusCodeSame(202);
+        self::assertSame(FixedSecureTokenGenerator::TOKEN, $this->string($this->responseData(), 'accessToken'));
 
         $mail = self::getMailerMessage();
         self::assertInstanceOf(Email::class, $mail);
-        self::assertStringContainsString('/seite/mein-zugang?token='.FixedSecureTokenGenerator::TOKEN, (string) $mail->getTextBody());
+        self::assertStringStartsWith(FixedAccessCodeGenerator::CODE.' ', (string) $mail->getSubject());
+        self::assertStringContainsString(FixedAccessCodeGenerator::CODE, (string) $mail->getTextBody());
+        self::assertStringNotContainsString(FixedSecureTokenGenerator::TOKEN, (string) $mail->getTextBody());
+        self::assertStringNotContainsString(FixedSecureTokenGenerator::TOKEN, (string) $mail->getHtmlBody());
+    }
+
+    /** Beim Kopieren aus der Mail entstandene Leerzeichen im Code stören nicht. */
+    public function testCodeWithWhitespaceIsAccepted(): void
+    {
+        $csrfToken = $this->loginAsSuperAdmin();
+        $this->createMember($csrfToken, 'erika@example.test');
+        $this->client->request('GET', '/');
+        $this->client->jsonRequest('POST', '/api/public/v1/member-access/tokens', ['email' => 'erika@example.test', 'birthDate' => '1990-06-15']);
+
+        $this->client->jsonRequest('POST', '/api/public/v1/member-access/sessions', [
+            'token' => FixedSecureTokenGenerator::TOKEN,
+            'code' => ' '.substr(FixedAccessCodeGenerator::CODE, 0, 3).' '.substr(FixedAccessCodeGenerator::CODE, 3).' ',
+        ]);
+        self::assertResponseIsSuccessful();
     }
 
     public function testFullFlowFromRequestingAccessToAnAdminSeeingTheMessage(): void
@@ -121,11 +129,19 @@ final class MemberSelfServiceWorkflowTest extends WebTestCase
         $this->client->jsonRequest('POST', '/api/public/v1/member-access/tokens', ['email' => 'erika@example.test', 'birthDate' => '1990-06-15']);
         self::assertResponseStatusCodeSame(202);
 
-        // 2. Den (im Testumfeld festen) Token + Passwort einlösen und die eigenen Daten einsehen.
+        // 2. Mit dem (im Testumfeld festen) Token + Code anmelden; das Sitzungs-Cookie ist httpOnly.
         $this->client->jsonRequest('POST', '/api/public/v1/member-access/sessions', [
             'token' => FixedSecureTokenGenerator::TOKEN,
-            'password' => FixedAccessPasswordGenerator::PASSWORD,
+            'code' => FixedAccessCodeGenerator::CODE,
         ]);
+        self::assertResponseIsSuccessful();
+        $cookie = $this->client->getCookieJar()->get('member_access_session', '/api/public/v1/member-access');
+        self::assertNotNull($cookie);
+        self::assertTrue($cookie->isHttpOnly());
+        self::assertSame('strict', $cookie->getSameSite());
+
+        // 3. Die eigenen Daten über die Sitzung einsehen.
+        $this->client->request('GET', '/api/public/v1/member-access/session');
         self::assertResponseIsSuccessful();
         $session = $this->responseData();
         self::assertSame('erika@example.test', $this->string($session, 'email'));
@@ -139,16 +155,14 @@ final class MemberSelfServiceWorkflowTest extends WebTestCase
         self::assertArrayNotHasKey('iban', $member);
         self::assertArrayNotHasKey('accountHolder', $member);
 
-        // 3. Eine Nachricht senden.
+        // 4. Eine Nachricht senden.
         $this->client->jsonRequest('POST', '/api/public/v1/member-access/messages', [
-            'token' => FixedSecureTokenGenerator::TOKEN,
-            'password' => FixedAccessPasswordGenerator::PASSWORD,
             'memberId' => $memberId,
             'message' => 'Meine Telefonnummer hat sich geändert.',
         ]);
         self::assertResponseStatusCodeSame(202);
 
-        // 4. Die Nachricht taucht im Admin-Bereich auf.
+        // 5. Die Nachricht taucht im Admin-Bereich auf.
         $this->client->request('GET', '/api/admin/v1/member-messages', server: ['HTTP_X_CSRF_TOKEN' => $csrfToken]);
         self::assertResponseIsSuccessful();
         $messages = $this->arrayList($this->responseData(), 'items');
@@ -191,12 +205,9 @@ final class MemberSelfServiceWorkflowTest extends WebTestCase
     {
         $csrfToken = $this->loginAsSuperAdmin();
         $memberId = $this->createMember($csrfToken, 'erika@example.test');
-        $this->client->jsonRequest('POST', '/api/public/v1/member-access/tokens', ['email' => 'erika@example.test', 'birthDate' => '1990-06-15']);
-        self::assertResponseStatusCodeSame(202);
+        $this->logInAsMember();
 
         $this->client->jsonRequest('POST', '/api/public/v1/member-access/member-updates', [
-            'token' => FixedSecureTokenGenerator::TOKEN,
-            'password' => FixedAccessPasswordGenerator::PASSWORD,
             'memberId' => $memberId,
             'firstName' => 'Erika',
             'lastName' => 'Musterfrau',
@@ -220,7 +231,9 @@ final class MemberSelfServiceWorkflowTest extends WebTestCase
     {
         $this->client->jsonRequest('POST', '/api/public/v1/member-access/tokens', ['email' => 'unknown@example.test', 'birthDate' => '1990-06-15']);
         self::assertResponseStatusCodeSame(202);
-        $knownEmailMessage = $this->string($this->responseData(), 'message');
+        $unknownEmailResponse = $this->responseData();
+        $knownEmailMessage = $this->string($unknownEmailResponse, 'message');
+        self::assertNotSame('', $this->string($unknownEmailResponse, 'accessToken'));
 
         $csrfToken = $this->loginAsSuperAdmin();
         $this->createMember($csrfToken, 'erika@example.test');
@@ -228,11 +241,12 @@ final class MemberSelfServiceWorkflowTest extends WebTestCase
         $this->client->jsonRequest('POST', '/api/public/v1/member-access/tokens', ['email' => 'erika@example.test', 'birthDate' => '1990-06-15']);
         self::assertResponseStatusCodeSame(202);
         self::assertSame($knownEmailMessage, $this->string($this->responseData(), 'message'));
+        self::assertSame(array_keys($unknownEmailResponse), array_keys($this->responseData()));
 
         // Da für die unbekannte Adresse nie ein Token gespeichert wurde, schlägt das Einlösen fehl.
         $this->client->jsonRequest('POST', '/api/public/v1/member-access/sessions', [
             'token' => 'never-issued-token',
-            'password' => FixedAccessPasswordGenerator::PASSWORD,
+            'code' => FixedAccessCodeGenerator::CODE,
         ]);
         self::assertResponseStatusCodeSame(403);
     }
@@ -241,48 +255,80 @@ final class MemberSelfServiceWorkflowTest extends WebTestCase
     {
         $this->client->jsonRequest('POST', '/api/public/v1/member-access/sessions', [
             'token' => 'does-not-exist',
-            'password' => FixedAccessPasswordGenerator::PASSWORD,
+            'code' => FixedAccessCodeGenerator::CODE,
         ]);
         self::assertResponseStatusCodeSame(403);
     }
 
     /**
-     * Zweiter Faktor neben dem Token (siehe `MemberAccessToken`): ein gültiger Token mit falschem
-     * Passwort wird genauso abgelehnt wie ein unbekannter Token — kein Unterschied erkennbar,
-     * welcher der beiden Faktoren nicht gepasst hat.
+     * Ein gültiger Token mit falschem Code wird genauso abgelehnt wie ein unbekannter Token. Nach
+     * fünf falschen Codes ist der Zugang gesperrt — dann hilft auch der richtige Code nicht mehr.
      */
-    public function testResolvingWithAWrongPasswordIsRejected(): void
+    public function testWrongCodesAreRejectedAndLockTheAccessAfterFiveAttempts(): void
     {
         $csrfToken = $this->loginAsSuperAdmin();
         $this->createMember($csrfToken, 'erika@example.test');
         $this->client->request('GET', '/');
         $this->client->jsonRequest('POST', '/api/public/v1/member-access/tokens', ['email' => 'erika@example.test', 'birthDate' => '1990-06-15']);
         self::assertResponseStatusCodeSame(202);
+
+        for ($attempt = 1; $attempt <= 5; ++$attempt) {
+            $this->client->jsonRequest('POST', '/api/public/v1/member-access/sessions', [
+                'token' => FixedSecureTokenGenerator::TOKEN,
+                'code' => '000000',
+            ]);
+            self::assertResponseStatusCodeSame(403);
+        }
 
         $this->client->jsonRequest('POST', '/api/public/v1/member-access/sessions', [
             'token' => FixedSecureTokenGenerator::TOKEN,
-            'password' => 'wrong-password',
+            'code' => FixedAccessCodeGenerator::CODE,
         ]);
         self::assertResponseStatusCodeSame(403);
     }
 
     /**
-     * Der Token bestätigt nur den Zugriff auf die E-Mail-Adresse, nicht automatisch auf jedes
+     * Die Anmeldung bestätigt nur den Zugriff auf die E-Mail-Adresse, nicht automatisch auf jedes
      * einzelne Mitglied dahinter.
      */
-    public function testSendingAMessageForAMemberNotReachableThroughTheTokenIsRejected(): void
+    public function testSendingAMessageForAMemberNotReachableThroughTheSessionIsRejected(): void
     {
         $csrfToken = $this->loginAsSuperAdmin();
         $this->createMember($csrfToken, 'erika@example.test');
         $this->client->request('GET', '/');
-        $this->client->jsonRequest('POST', '/api/public/v1/member-access/tokens', ['email' => 'erika@example.test', 'birthDate' => '1990-06-15']);
-        self::assertResponseStatusCodeSame(202);
+        $this->logInAsMember();
 
         $this->client->jsonRequest('POST', '/api/public/v1/member-access/messages', [
-            'token' => FixedSecureTokenGenerator::TOKEN,
-            'password' => FixedAccessPasswordGenerator::PASSWORD,
             'memberId' => 'someone-elses-member-id',
             'message' => 'Text',
+        ]);
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    /**
+     * Ohne Anmeldung gibt es keine Daten; nach dem Abmelden gilt die Sitzung nicht mehr, und Token
+     * und Code lassen sich nicht ein zweites Mal einlösen.
+     */
+    public function testSessionIsRequiredAndEndsWithLogout(): void
+    {
+        $this->client->request('GET', '/api/public/v1/member-access/session');
+        self::assertResponseStatusCodeSame(403);
+
+        $csrfToken = $this->loginAsSuperAdmin();
+        $this->createMember($csrfToken, 'erika@example.test');
+        $this->client->request('GET', '/');
+        $this->logInAsMember();
+        $this->client->request('GET', '/api/public/v1/member-access/session');
+        self::assertResponseIsSuccessful();
+
+        $this->client->request('DELETE', '/api/public/v1/member-access/session');
+        self::assertResponseStatusCodeSame(204);
+        $this->client->request('GET', '/api/public/v1/member-access/session');
+        self::assertResponseStatusCodeSame(403);
+
+        $this->client->jsonRequest('POST', '/api/public/v1/member-access/sessions', [
+            'token' => FixedSecureTokenGenerator::TOKEN,
+            'code' => FixedAccessCodeGenerator::CODE,
         ]);
         self::assertResponseStatusCodeSame(403);
     }
@@ -328,9 +374,8 @@ final class MemberSelfServiceWorkflowTest extends WebTestCase
         $paulId = $this->string($this->responseData(), 'id');
         $this->client->request('GET', '/');
 
-        $this->client->jsonRequest('POST', '/api/public/v1/member-access/tokens', ['email' => 'erika@example.test', 'birthDate' => '1990-06-15']);
-        $access = ['token' => FixedSecureTokenGenerator::TOKEN, 'password' => FixedAccessPasswordGenerator::PASSWORD];
-        $this->client->jsonRequest('POST', '/api/public/v1/member-access/cancellations', [...$access, 'memberIds' => [$erikaId, $paulId]]);
+        $this->logInAsMember();
+        $this->client->jsonRequest('POST', '/api/public/v1/member-access/cancellations', ['memberIds' => [$erikaId, $paulId]]);
         self::assertResponseIsSuccessful();
         self::assertNotNull($this->memberById($this->responseData(), $paulId)['pendingCancellationExitDate']);
 
@@ -362,9 +407,8 @@ final class MemberSelfServiceWorkflowTest extends WebTestCase
         $paulId = $this->string($this->responseData(), 'id');
         $this->client->request('GET', '/');
 
-        $this->client->jsonRequest('POST', '/api/public/v1/member-access/tokens', ['email' => 'erika@example.test', 'birthDate' => '1990-06-15']);
-        $access = ['token' => FixedSecureTokenGenerator::TOKEN, 'password' => FixedAccessPasswordGenerator::PASSWORD];
-        $this->client->jsonRequest('POST', '/api/public/v1/member-access/sessions', $access);
+        $this->logInAsMember();
+        $this->client->request('GET', '/api/public/v1/member-access/session');
         self::assertResponseIsSuccessful();
         $session = $this->responseData();
         $expectedExitDate = CancellationExitDate::for(new \DateTimeImmutable())->format('Y-m-d');
@@ -372,16 +416,16 @@ final class MemberSelfServiceWorkflowTest extends WebTestCase
         $erika = $this->memberById($session, $erikaId);
         self::assertSame($erikaId, $erika['payerId']);
 
-        $this->client->jsonRequest('POST', '/api/public/v1/member-access/cancellations', [...$access, 'memberIds' => [$erikaId]]);
+        $this->client->jsonRequest('POST', '/api/public/v1/member-access/cancellations', ['memberIds' => [$erikaId]]);
         self::assertResponseStatusCodeSame(422);
 
-        $this->client->jsonRequest('POST', '/api/public/v1/member-access/cancellations', [...$access, 'memberIds' => [$erikaId], 'successorMemberId' => $paulId]);
+        $this->client->jsonRequest('POST', '/api/public/v1/member-access/cancellations', ['memberIds' => [$erikaId], 'successorMemberId' => $paulId]);
         self::assertResponseIsSuccessful();
         $erika = $this->memberById($this->responseData(), $erikaId);
         self::assertSame($expectedExitDate, $erika['pendingCancellationExitDate']);
         self::assertNull($erika['leftAt']);
 
-        $this->client->jsonRequest('POST', '/api/public/v1/member-access/cancellations', [...$access, 'memberIds' => [$erikaId], 'successorMemberId' => $paulId]);
+        $this->client->jsonRequest('POST', '/api/public/v1/member-access/cancellations', ['memberIds' => [$erikaId], 'successorMemberId' => $paulId]);
         self::assertResponseStatusCodeSame(422);
 
         $this->client->request('GET', '/api/admin/v1/member-cancellations', server: $headers);
@@ -418,6 +462,17 @@ final class MemberSelfServiceWorkflowTest extends WebTestCase
         self::assertResponseStatusCodeSame(422);
         $this->client->jsonRequest('POST', '/api/admin/v1/member-cancellations/reject', ['ids' => []], $headers);
         self::assertResponseStatusCodeSame(400);
+    }
+
+    private function logInAsMember(): void
+    {
+        $this->client->jsonRequest('POST', '/api/public/v1/member-access/tokens', ['email' => 'erika@example.test', 'birthDate' => '1990-06-15']);
+        self::assertResponseStatusCodeSame(202);
+        $this->client->jsonRequest('POST', '/api/public/v1/member-access/sessions', [
+            'token' => FixedSecureTokenGenerator::TOKEN,
+            'code' => FixedAccessCodeGenerator::CODE,
+        ]);
+        self::assertResponseIsSuccessful();
     }
 
     /**
