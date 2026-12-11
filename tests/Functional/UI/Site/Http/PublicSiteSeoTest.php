@@ -7,6 +7,7 @@ use App\Logic\IdentityAccess\User\Model\CmsModule;
 use App\Logic\IdentityAccess\User\Model\ModuleAccess;
 use App\Logic\IdentityAccess\User\Model\ModuleRole;
 use App\Logic\IdentityAccess\User\UseCase\CreateUserUseCase;
+use App\Tests\Support\FixedAccessCodeGenerator;
 use App\Tests\Support\FixedSecureTokenGenerator;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -239,7 +240,7 @@ final class PublicSiteSeoTest extends WebTestCase
             moduleAccess: [new ModuleAccess(CmsModule::Pages, ModuleRole::Publisher)],
         ));
         $this->client->jsonRequest('POST', '/api/auth/v1/login-requests', ['email' => 'seo-publisher@example.test']);
-        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN]);
+        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN, 'code' => FixedAccessCodeGenerator::CODE]);
         self::assertResponseIsSuccessful();
         $data = json_decode((string) $this->client->getResponse()->getContent(), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($data);

@@ -41,6 +41,12 @@ framework:
             policy: fixed_window
             limit: 20
             interval: '15 minutes'
+        # Je E-Mail-Adresse statt je IP: begrenzt, wie viele Codes ein Angreifer über viele IPs hinweg
+        # für dasselbe Konto durchprobieren kann (je Code höchstens 5 Versuche, siehe LoginToken).
+        login_code_account:
+            policy: fixed_window
+            limit: 10
+            interval: '1 hour'
         member_access_request:
             policy: fixed_window
             limit: 5
@@ -49,6 +55,11 @@ framework:
             policy: fixed_window
             limit: 20
             interval: '15 minutes'
+        # Je E-Mail-Adresse, siehe login_code_account.
+        member_access_code_account:
+            policy: fixed_window
+            limit: 10
+            interval: '1 hour'
         member_message:
             policy: fixed_window
             limit: 5
@@ -93,9 +104,13 @@ when@test:
                 policy: no_limit
             login_session:
                 policy: no_limit
+            login_code_account:
+                policy: no_limit
             member_access_request:
                 policy: no_limit
             member_access_session:
+                policy: no_limit
+            member_access_code_account:
                 policy: no_limit
             member_message:
                 policy: no_limit
@@ -117,7 +132,11 @@ when@dev:
                 policy: no_limit
             login_request:
                 policy: no_limit
+            login_code_account:
+                policy: no_limit
             member_access_request:
+                policy: no_limit
+            member_access_code_account:
                 policy: no_limit
             sauna_booking:
                 policy: no_limit

@@ -1094,7 +1094,7 @@ a { color: var(--forest-700); }
 /* Info-Zeichen links, beide Textzeilen bündig rechts daneben. */
 .member-access-support { display: flex; gap: .4rem; align-items: baseline; }
 .member-access-support-icon { flex: none; }
-.member-access-code-input {
+.access-code-input {
     max-width: 12rem;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 1.5rem;

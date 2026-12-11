@@ -10,6 +10,7 @@ use App\Logic\IdentityAccess\User\Model\Role;
 use App\Logic\IdentityAccess\User\UseCase\CreateUserUseCase;
 use App\Logic\Media\PhotoAlbum\Model\PhotoAlbum;
 use App\Logic\Media\PhotoAlbum\PhotoAlbumCacheInterface;
+use App\Tests\Support\FixedAccessCodeGenerator;
 use App\Tests\Support\FixedSecureTokenGenerator;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -171,7 +172,7 @@ final class PhotoAlbumWorkflowTest extends WebTestCase
             moduleAccess: [new ModuleAccess(CmsModule::Photos, ModuleRole::Editor)],
         ));
         $this->client->jsonRequest('POST', '/api/auth/v1/login-requests', ['email' => 'photos-admin@example.test']);
-        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN]);
+        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN, 'code' => FixedAccessCodeGenerator::CODE]);
         self::assertResponseIsSuccessful();
         $login = $this->responseData();
         self::assertIsString($login['csrfToken']);

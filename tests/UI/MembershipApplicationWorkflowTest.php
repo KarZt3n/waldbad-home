@@ -16,6 +16,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use App\Tests\Support\FixedAccessCodeGenerator;
 use App\Tests\Support\FixedSecureTokenGenerator;
 
 final class MembershipApplicationWorkflowTest extends WebTestCase
@@ -156,7 +157,7 @@ final class MembershipApplicationWorkflowTest extends WebTestCase
             ],
         ));
         $this->client->jsonRequest('POST', '/api/auth/v1/login-requests', ['email' => 'membership-admin-with-members@example.test']);
-        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN]);
+        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN, 'code' => FixedAccessCodeGenerator::CODE]);
         self::assertResponseIsSuccessful();
         $csrfToken = $this->responseData()['csrfToken'];
         self::assertIsString($csrfToken);
@@ -302,7 +303,7 @@ final class MembershipApplicationWorkflowTest extends WebTestCase
             ],
         ));
         $this->client->jsonRequest('POST', '/api/auth/v1/login-requests', ['email' => 'membership-admin@example.test']);
-        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN]);
+        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN, 'code' => FixedAccessCodeGenerator::CODE]);
         self::assertResponseIsSuccessful();
         $login = $this->responseData();
         self::assertIsString($login['csrfToken']);

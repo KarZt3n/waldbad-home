@@ -713,7 +713,7 @@ const userCreationForm = (refresh, pages) => {
     const form = element('form', {className: 'compact-form', children: [
         element('h3', {text: 'Benutzer anlegen'}),
         element('div', {className: 'form-grid', children: [field('Name', 'displayName'), field('E-Mail', 'email', '', 'email')]}),
-        element('p', {className: 'field-hint', text: 'Der Zugang erfolgt ohne Passwort: die Person erhält beim Anmelden per Mail einen Anmeldelink.'}),
+        element('p', {className: 'field-hint', text: 'Der Zugang erfolgt ohne Passwort: die Person erhält beim Anmelden per Mail einen Code.'}),
         element('fieldset', {children: [
             element('legend', {text: 'Globale Administratorrolle'}),
             globalRoleField(),

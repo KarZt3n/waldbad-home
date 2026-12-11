@@ -21,6 +21,12 @@ interface MemberAccessTokenManagerInterface
     /** Beendet den Zugang (Abmelden). */
     public function delete(string $id): void;
 
+    /**
+     * Entfernt alle noch nicht angemeldeten Zugänge dieser Adresse, damit nur der neueste Code gilt;
+     * laufende Sitzungen bleiben bestehen.
+     */
+    public function deletePendingForEmail(string $email): void;
+
     /** Zählt einen falschen Code für diesen Zugang (siehe `MemberAccessToken::isLocked()`). */
     public function recordFailedAttempt(string $id): void;
 

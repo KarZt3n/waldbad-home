@@ -7,7 +7,7 @@ use App\Logic\Common\SecureTokenGeneratorInterface;
 use App\Logic\Membership\MemberAccess\Exception\InvalidMemberAccessCodeException;
 use App\Logic\Membership\MemberAccess\Manager\MemberAccessTokenManagerInterface;
 use App\Logic\Membership\MemberAccess\Model\MemberAccessToken;
-use App\Logic\Membership\MemberAccess\Service\MemberAccessCodeHasher;
+use App\Logic\Common\AccessCodeHasher;
 use App\Logic\Membership\MemberAccess\UseCase\VerifyMemberAccessCodeUseCase;
 use PHPUnit\Framework\TestCase;
 
@@ -127,7 +127,7 @@ final class VerifyMemberAccessCodeUseCaseTest extends TestCase
         $tokenGenerator = $this->createStub(SecureTokenGeneratorInterface::class);
         $tokenGenerator->method('generate')->willReturn('raw-session');
 
-        return new VerifyMemberAccessCodeUseCase($tokens, new MemberAccessCodeHasher(), $tokenGenerator, $clock);
+        return new VerifyMemberAccessCodeUseCase($tokens, new AccessCodeHasher(), $tokenGenerator, $clock);
     }
 
     private function token(string $expiresAt = '2026-06-01T10:05:00+02:00', int $failedAttempts = 0, ?string $sessionHash = null): MemberAccessToken

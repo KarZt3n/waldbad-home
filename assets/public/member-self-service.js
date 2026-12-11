@@ -591,7 +591,7 @@ const renderMemberAccessCodeForm = (token, {onRestart, onAuthenticated}) => {
     const codeField = field('Code aus der E-Mail', 'code', '', 'text');
     const input = codeField.querySelector('input');
     Object.assign(input, {required: true, autocomplete: 'one-time-code', inputMode: 'numeric', maxLength: 20, pattern: `\\d{${CODE_LENGTH}}`, placeholder: '123456'});
-    input.classList.add('member-access-code-input');
+    input.classList.add('access-code-input');
     const submitButton = element('button', {className: 'button', text: 'Anmelden', attributes: {type: 'submit'}});
     const restartButton = element('button', {className: 'text-button', text: 'Neuen Code anfordern', attributes: {type: 'button'}});
     const form = element('form', {className: 'public-form', children: [
@@ -642,7 +642,7 @@ const renderMemberAccessCodeForm = (token, {onRestart, onAuthenticated}) => {
     return form;
 };
 /**
- * Formular, um über die E-Mail-Adresse + das Geburtsdatum einer Person aus dem Haushalt einen 30
+ * Formular, um über die E-Mail-Adresse + das Geburtsdatum einer Person aus dem Haushalt einen 10
  * Minuten gültigen Zugangscode anzufordern (siehe `RequestMemberAccessUseCase`) — die Antwort ist
  * immer gleich und enthält immer einen Token, unabhängig davon, ob die Kombination zu einem Mitglied
  * gehört. Das Geburtsdatum ist zusätzlich zur E-Mail-Adresse nötig, da diese meist für den ganzen
@@ -654,7 +654,7 @@ const renderMemberAccessRequestForm = ({onRequested}) => {
     const birthDateField = field('Geburtsdatum', 'birthDate', '', 'date');
     const form = element('form', {className: 'public-form', children: [
         element('h2', {text: 'Zugang anfordern'}),
-        element('p', {text: 'Gib die E-Mail-Adresse ein, die bei deiner Mitgliedschaft hinterlegt ist, und das Geburtsdatum einer Person aus deiner Familie – zum Beispiel deines oder das eines Kindes. Du erhältst per Mail einen Code, den du gleich hier eingibst. Er ist 30 Minuten gültig.'}),
+        element('p', {text: 'Gib die E-Mail-Adresse ein, die bei deiner Mitgliedschaft hinterlegt ist, und das Geburtsdatum einer Person aus deiner Familie – zum Beispiel deines oder das eines Kindes. Du erhältst per Mail einen Code, den du gleich hier eingibst. Er ist 10 Minuten gültig.'}),
         emailField,
         birthDateField,
         message,

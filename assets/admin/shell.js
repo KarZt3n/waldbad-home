@@ -103,7 +103,7 @@ setUnauthenticatedHandler(forceLogout);
 
 /**
  * Baut Seitenleiste, Kopfzeile und Routing auf und zeigt den zur aktuellen URL passenden Bereich —
- * aufgerufen aus `admin.js`, sobald Login-Token-Einlösung bzw. bestehende Sitzung bestätigt sind.
+ * aufgerufen aus `admin.js` bei bestehender Sitzung bzw. aus `admin/auth.js` nach der Anmeldung.
  */
 const mountAdminShell = async (session) => {
     setCsrfToken(session.csrfToken);

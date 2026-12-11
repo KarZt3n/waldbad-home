@@ -60,6 +60,7 @@
         linear-gradient(140deg, var(--forest-950), var(--forest-700));
 }
 
+.login-card .text-button { justify-self: center; }
 .login-card {
     display: grid;
     width: min(28rem, calc(100vw - 2rem));

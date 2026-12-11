@@ -20,6 +20,7 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use App\Data\Membership\DirectDebit\Entity\DirectDebitRecordEntity;
 use App\Data\Membership\WorkAssignmentRefund\Entity\WorkAssignmentRefundRecordEntity;
+use App\Tests\Support\FixedAccessCodeGenerator;
 use App\Tests\Support\FixedSecureTokenGenerator;
 
 final class MembershipManagementWorkflowTest extends WebTestCase
@@ -1554,7 +1555,7 @@ final class MembershipManagementWorkflowTest extends WebTestCase
             ],
         ));
         $this->client->jsonRequest('POST', '/api/auth/v1/login-requests', ['email' => 'membership-management-admin@example.test']);
-        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN]);
+        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN, 'code' => FixedAccessCodeGenerator::CODE]);
         self::assertResponseIsSuccessful();
 
         return $this->string($this->responseData(), 'csrfToken');

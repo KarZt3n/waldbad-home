@@ -14,6 +14,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use App\Tests\Support\FixedAccessCodeGenerator;
 use App\Tests\Support\FixedSecureTokenGenerator;
 
 /**
@@ -299,7 +300,7 @@ final class EventHelpRequestManualAddWorkflowTest extends WebTestCase
             ],
         ));
         $this->client->jsonRequest('POST', '/api/auth/v1/login-requests', ['email' => 'event-help-manual-add-admin@example.test']);
-        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN]);
+        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN, 'code' => FixedAccessCodeGenerator::CODE]);
         self::assertResponseIsSuccessful();
         $login = $this->responseData();
         self::assertIsString($login['csrfToken']);

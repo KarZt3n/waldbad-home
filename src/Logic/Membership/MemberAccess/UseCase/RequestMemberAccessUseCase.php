@@ -11,7 +11,7 @@ use App\Logic\Membership\Member\Model\Member;
 use App\Logic\Membership\MemberAccess\Dto\MemberAccessRequestResponse;
 use App\Logic\Membership\MemberAccess\Manager\MemberAccessTokenManagerInterface;
 use App\Logic\Membership\MemberAccess\Model\MemberAccessToken;
-use App\Logic\Membership\MemberAccess\Service\MemberAccessCodeHasher;
+use App\Logic\Common\AccessCodeHasher;
 use App\Logic\Membership\MemberAccess\Service\MemberPayerGroupResolver;
 use App\Logic\Settings\Email\Model\AssociationName;
 use App\Logic\Settings\Email\Service\NotificationMailer;
@@ -31,17 +31,20 @@ use Psr\Log\LoggerInterface;
  * Der Token geht nur an den anfragenden Browser, die Mail enthält nur den sechsstelligen Code
  * (siehe `AccessCodeGeneratorInterface`) — beides zusammen öffnet den Zugang im selben Tab, ohne
  * Link und ohne Tab-Wechsel.
+ *
+ * Noch nicht eingelöste ältere Anfragen derselben Adresse werden dabei entfernt, damit ein Angreifer
+ * durch wiederholtes Anfordern nicht mehrere Codes gleichzeitig durchprobieren kann.
  */
 readonly class RequestMemberAccessUseCase
 {
-    private const int VALIDITY_MINUTES = 30;
+    private const int VALIDITY_MINUTES = 10;
 
     public function __construct(
         private MemberManagerInterface $members,
         private MemberAccessTokenManagerInterface $tokens,
         private SecureTokenGeneratorInterface $tokenGenerator,
         private AccessCodeGeneratorInterface $codeGenerator,
-        private MemberAccessCodeHasher $codeHasher,
+        private AccessCodeHasher $codeHasher,
         private IdentifierGeneratorInterface $identifierGenerator,
         private ClockInterface $clock,
         private NotificationMailer $notificationMailer,
@@ -76,6 +79,7 @@ readonly class RequestMemberAccessUseCase
             }
 
             $code = $this->codeGenerator->generate();
+            $this->tokens->deletePendingForEmail($email);
             $expiresAt = $this->clock->now()->modify('+'.self::VALIDITY_MINUTES.' minutes');
             $this->tokens->save(new MemberAccessToken(
                 id: $this->identifierGenerator->generate(),

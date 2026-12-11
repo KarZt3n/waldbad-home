@@ -14,6 +14,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use App\Tests\Support\FixedAccessCodeGenerator;
 use App\Tests\Support\FixedSecureTokenGenerator;
 
 final class SettingsEmailManagementWorkflowTest extends WebTestCase
@@ -149,7 +150,7 @@ final class SettingsEmailManagementWorkflowTest extends WebTestCase
             moduleAccess: $moduleAccess,
         ));
         $this->client->jsonRequest('POST', '/api/auth/v1/login-requests', ['email' => $email]);
-        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN]);
+        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN, 'code' => FixedAccessCodeGenerator::CODE]);
         self::assertResponseIsSuccessful();
 
         return $this->string($this->responseData(), 'csrfToken');

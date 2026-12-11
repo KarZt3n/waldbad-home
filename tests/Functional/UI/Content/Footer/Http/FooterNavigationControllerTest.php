@@ -7,6 +7,7 @@ use App\Logic\IdentityAccess\User\Model\CmsModule;
 use App\Logic\IdentityAccess\User\Model\ModuleAccess;
 use App\Logic\IdentityAccess\User\Model\ModuleRole;
 use App\Logic\IdentityAccess\User\UseCase\CreateUserUseCase;
+use App\Tests\Support\FixedAccessCodeGenerator;
 use App\Tests\Support\FixedSecureTokenGenerator;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -177,7 +178,7 @@ final class FooterNavigationControllerTest extends WebTestCase
             moduleAccess: [new ModuleAccess(CmsModule::Pages, $pagesRole)],
         ));
         $this->client->jsonRequest('POST', '/api/auth/v1/login-requests', ['email' => $email]);
-        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN]);
+        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN, 'code' => FixedAccessCodeGenerator::CODE]);
         self::assertResponseIsSuccessful();
         $csrfToken = $this->responseData()['csrfToken'];
         self::assertIsString($csrfToken);

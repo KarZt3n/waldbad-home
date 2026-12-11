@@ -44,6 +44,7 @@ readonly class PublicMemberAccessController
     public function __construct(
         private RateLimiterFactory $memberAccessRequestLimiter,
         private RateLimiterFactory $memberAccessSessionLimiter,
+        private RateLimiterFactory $memberAccessCodeAccountLimiter,
         private RateLimiterFactory $memberMessageLimiter,
         private RateLimiterFactory $memberSelfServiceUpdateLimiter,
     ) {
@@ -52,7 +53,8 @@ readonly class PublicMemberAccessController
     /**
      * Fordert einen Zugangscode an. Antwortet absichtlich immer gleich, samt Token (auch wenn die
      * Kombination aus E-Mail-Adresse und Geburtsdatum zu keinem Mitglied gehört) — siehe
-     * `RequestMemberAccessUseCase`.
+     * `RequestMemberAccessUseCase`. Neben dem Limit je IP gilt eines je E-Mail-Adresse (als Hash,
+     * damit keine Adressen im Cache landen), unabhängig davon, ob es die Adresse gibt.
      */
     #[Route('/tokens', name: 'api_public_member_access_request', methods: ['POST'])]
     public function requestAccess(Request $request, RequestMemberAccessUseCase $useCase): JsonResponse
@@ -64,6 +66,11 @@ readonly class PublicMemberAccessController
         }
 
         $limit = $this->memberAccessRequestLimiter->create($request->getClientIp() ?? 'unknown')->consume();
+        if (!$limit->isAccepted()) {
+            $retryAfterSeconds = $limit->getRetryAfter()->getTimestamp() - time();
+            throw new TooManyRequestsHttpException($retryAfterSeconds, RateLimitMessage::exceeded($retryAfterSeconds));
+        }
+        $limit = $this->memberAccessCodeAccountLimiter->create(hash('sha256', mb_strtolower($email)))->consume();
         if (!$limit->isAccepted()) {
             $retryAfterSeconds = $limit->getRetryAfter()->getTimestamp() - time();
             throw new TooManyRequestsHttpException($retryAfterSeconds, RateLimitMessage::exceeded($retryAfterSeconds));

@@ -7,7 +7,7 @@ use App\Logic\Common\SecureTokenGeneratorInterface;
 use App\Logic\Membership\MemberAccess\Dto\MemberAccessLoginResponse;
 use App\Logic\Membership\MemberAccess\Exception\InvalidMemberAccessCodeException;
 use App\Logic\Membership\MemberAccess\Manager\MemberAccessTokenManagerInterface;
-use App\Logic\Membership\MemberAccess\Service\MemberAccessCodeHasher;
+use App\Logic\Common\AccessCodeHasher;
 
 /**
  * Meldet mit Token (aus der Antwort auf die Anfrage) und Code (aus der Mail) bei „Meine
@@ -21,7 +21,7 @@ readonly class VerifyMemberAccessCodeUseCase
 
     public function __construct(
         private MemberAccessTokenManagerInterface $tokens,
-        private MemberAccessCodeHasher $codeHasher,
+        private AccessCodeHasher $codeHasher,
         private SecureTokenGeneratorInterface $tokenGenerator,
         private ClockInterface $clock,
     ) {

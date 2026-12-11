@@ -10,7 +10,7 @@ use App\Logic\Membership\Member\Manager\MemberManagerInterface;
 use App\Logic\Membership\Member\Model\Member;
 use App\Logic\Membership\MemberAccess\Manager\MemberAccessTokenManagerInterface;
 use App\Logic\Membership\MemberAccess\Model\MemberAccessToken;
-use App\Logic\Membership\MemberAccess\Service\MemberAccessCodeHasher;
+use App\Logic\Common\AccessCodeHasher;
 use App\Logic\Membership\MemberAccess\Service\MemberPayerGroupResolver;
 use App\Logic\Membership\Member\Exception\MemberNotFoundException;
 use App\Logic\Membership\MemberAccess\UseCase\RequestMemberAccessUseCase;
@@ -46,7 +46,7 @@ final class RequestMemberAccessUseCaseTest extends TestCase
             $tokens,
             $this->createStub(SecureTokenGeneratorInterface::class),
             $this->codeGenerator(),
-            new MemberAccessCodeHasher(),
+            new AccessCodeHasher(),
             $this->createStub(IdentifierGeneratorInterface::class),
             $this->createStub(ClockInterface::class),
             $this->noopMailer(),
@@ -65,7 +65,7 @@ final class RequestMemberAccessUseCaseTest extends TestCase
             $this->createStub(MemberAccessTokenManagerInterface::class),
             $this->createStub(SecureTokenGeneratorInterface::class),
             $this->codeGenerator(),
-            new MemberAccessCodeHasher(),
+            new AccessCodeHasher(),
             $this->createStub(IdentifierGeneratorInterface::class),
             $this->createStub(ClockInterface::class),
             $this->noopMailer(),
@@ -84,7 +84,7 @@ final class RequestMemberAccessUseCaseTest extends TestCase
             $this->createStub(MemberAccessTokenManagerInterface::class),
             $this->createStub(SecureTokenGeneratorInterface::class),
             $this->codeGenerator(),
-            new MemberAccessCodeHasher(),
+            new AccessCodeHasher(),
             $this->createStub(IdentifierGeneratorInterface::class),
             $this->createStub(ClockInterface::class),
             $this->noopMailer(),
@@ -110,7 +110,7 @@ final class RequestMemberAccessUseCaseTest extends TestCase
             $tokens,
             $this->createStub(SecureTokenGeneratorInterface::class),
             $this->codeGenerator(),
-            new MemberAccessCodeHasher(),
+            new AccessCodeHasher(),
             $this->createStub(IdentifierGeneratorInterface::class),
             $this->createStub(ClockInterface::class),
             $this->noopMailer(),
@@ -141,7 +141,7 @@ final class RequestMemberAccessUseCaseTest extends TestCase
             $tokens,
             $this->createStub(SecureTokenGeneratorInterface::class),
             $this->codeGenerator(),
-            new MemberAccessCodeHasher(),
+            new AccessCodeHasher(),
             $this->createStub(IdentifierGeneratorInterface::class),
             $clock,
             $this->noopMailer(),
@@ -153,8 +153,9 @@ final class RequestMemberAccessUseCaseTest extends TestCase
     /**
      * Kernstück: bei einer E-Mail-Adresse + Geburtsdatum, die zusammen zu einem Mitglied passen,
      * wird ein an dessen Haushalt (`primaryMemberNumber`) gebundener Token mit dem SHA-256-Hash des
-     * (unveränderten) Klartext-Tokens gespeichert, der Ablauf liegt 30 Minuten in der Zukunft. Der
+     * (unveränderten) Klartext-Tokens gespeichert, der Ablauf liegt 10 Minuten in der Zukunft. Der
      * Token geht an den Aufrufer, die Mail enthält nur den Code — im Betreff und im Text, ohne Link.
+     * Ältere, noch nicht eingelöste Anfragen derselben Adresse werden vorher entfernt.
      */
     public function testSavesAHashedTokenReturnsItAndMailsOnlyTheCode(): void
     {
@@ -166,10 +167,16 @@ final class RequestMemberAccessUseCaseTest extends TestCase
         $clock = $this->createStub(ClockInterface::class);
         $clock->method('now')->willReturn($now);
 
+        $calls = [];
         $savedToken = null;
         $tokens = $this->createMock(MemberAccessTokenManagerInterface::class);
+        $tokens->expects(self::once())->method('deletePendingForEmail')->with('erika@example.test')
+            ->willReturnCallback(function () use (&$calls): void {
+                $calls[] = 'deletePending';
+            });
         $tokens->expects(self::once())->method('save')->willReturnCallback(
-            function (MemberAccessToken $token) use (&$savedToken): MemberAccessToken {
+            function (MemberAccessToken $token) use (&$savedToken, &$calls): MemberAccessToken {
+                $calls[] = 'save';
                 $savedToken = $token;
 
                 return $token;
@@ -177,7 +184,7 @@ final class RequestMemberAccessUseCaseTest extends TestCase
         );
 
         $capturedEmail = null;
-        $codeHasher = new MemberAccessCodeHasher();
+        $codeHasher = new AccessCodeHasher();
 
         $response = (new RequestMemberAccessUseCase(
             $members,
@@ -193,20 +200,21 @@ final class RequestMemberAccessUseCaseTest extends TestCase
         ))->execute('  Erika@Example.test  ', '1990-01-01');
 
         self::assertSame('raw-token-value', $response->accessToken);
-        self::assertSame(30, $response->validMinutes);
+        self::assertSame(10, $response->validMinutes);
 
+        self::assertSame(['deletePending', 'save'], $calls);
         self::assertNotNull($savedToken);
         self::assertSame('erika@example.test', $savedToken->email);
         self::assertSame(hash('sha256', 'raw-token-value'), $savedToken->tokenHash);
         self::assertSame('Bad-001', $savedToken->primaryMemberNumber);
         self::assertTrue($codeHasher->verify(self::CODE, $savedToken->codeHash));
         self::assertSame(0, $savedToken->failedAttempts);
-        self::assertEquals($now->modify('+30 minutes'), $savedToken->expiresAt);
+        self::assertEquals($now->modify('+10 minutes'), $savedToken->expiresAt);
 
         self::assertNotNull($capturedEmail);
         self::assertStringStartsWith(self::CODE.' ', (string) $capturedEmail->getSubject());
         self::assertStringContainsString(self::CODE, (string) $capturedEmail->getTextBody());
-        self::assertStringContainsString('30 Minuten', (string) $capturedEmail->getTextBody());
+        self::assertStringContainsString('10 Minuten', (string) $capturedEmail->getTextBody());
         self::assertStringNotContainsString('raw-token-value', (string) $capturedEmail->getTextBody());
         self::assertStringNotContainsString('http', (string) $capturedEmail->getTextBody());
         // Bis die Domain bei Brevo authentifiziert ist, über den regulären SMTP-Versand (siehe `MailDelivery`).
@@ -229,7 +237,7 @@ final class RequestMemberAccessUseCaseTest extends TestCase
             $tokens,
             $this->tokenGenerator('decoy-token'),
             $this->codeGenerator(),
-            new MemberAccessCodeHasher(),
+            new AccessCodeHasher(),
             $this->createStub(IdentifierGeneratorInterface::class),
             $this->createStub(ClockInterface::class),
             $this->noopMailer(),
@@ -238,7 +246,7 @@ final class RequestMemberAccessUseCaseTest extends TestCase
         ))->execute('unknown@example.test', '1990-01-01');
 
         self::assertSame('decoy-token', $response->accessToken);
-        self::assertSame(30, $response->validMinutes);
+        self::assertSame(10, $response->validMinutes);
     }
 
     public function testLogsInsteadOfThrowingWhenSomethingFails(): void
@@ -254,7 +262,7 @@ final class RequestMemberAccessUseCaseTest extends TestCase
             $this->createStub(MemberAccessTokenManagerInterface::class),
             $this->createStub(SecureTokenGeneratorInterface::class),
             $this->codeGenerator(),
-            new MemberAccessCodeHasher(),
+            new AccessCodeHasher(),
             $this->createStub(IdentifierGeneratorInterface::class),
             $this->createStub(ClockInterface::class),
             $this->noopMailer(),
@@ -291,7 +299,7 @@ final class RequestMemberAccessUseCaseTest extends TestCase
             $tokens,
             $this->createStub(SecureTokenGeneratorInterface::class),
             $this->codeGenerator(),
-            new MemberAccessCodeHasher(),
+            new AccessCodeHasher(),
             $this->createStub(IdentifierGeneratorInterface::class),
             $clock,
             $this->configuredMailer($capturedEmail),
@@ -396,7 +404,7 @@ final class RequestMemberAccessUseCaseTest extends TestCase
             $tokens,
             $this->createStub(SecureTokenGeneratorInterface::class),
             $this->codeGenerator(),
-            new MemberAccessCodeHasher(),
+            new AccessCodeHasher(),
             $this->createStub(IdentifierGeneratorInterface::class),
             $clock,
             $this->noopMailer(),

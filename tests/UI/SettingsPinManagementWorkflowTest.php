@@ -15,6 +15,7 @@ use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
+use App\Tests\Support\FixedAccessCodeGenerator;
 use App\Tests\Support\FixedSecureTokenGenerator;
 
 final class SettingsPinManagementWorkflowTest extends WebTestCase
@@ -313,7 +314,7 @@ final class SettingsPinManagementWorkflowTest extends WebTestCase
             moduleAccess: $moduleAccess,
         ));
         $this->client->jsonRequest('POST', '/api/auth/v1/login-requests', ['email' => $email]);
-        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN]);
+        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN, 'code' => FixedAccessCodeGenerator::CODE]);
         self::assertResponseIsSuccessful();
 
         return $this->string($this->responseData(), 'csrfToken');

@@ -39,6 +39,11 @@ readonly class MemberAccessTokenManager implements MemberAccessTokenManagerInter
         $this->processor->delete($id);
     }
 
+    public function deletePendingForEmail(string $email): void
+    {
+        $this->processor->deletePendingForEmail($email);
+    }
+
     public function recordFailedAttempt(string $id): void
     {
         $this->processor->recordFailedAttempt($id);

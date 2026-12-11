@@ -5,26 +5,31 @@ namespace App\Logic\IdentityAccess\LoginToken\Model;
 use App\Logic\Common\Exception\BusinessRuleViolationException;
 
 /**
- * Ein per E-Mail verschickter, zeitlich begrenzter Anmeldelink für das Redaktions-Backend (siehe
- * `RequestLoginUseCase`, `RedeemLoginTokenUseCase`) — nach Vorbild von
+ * Eine Anmeldung für das Redaktions-Backend per Einmalcode (siehe `RequestLoginUseCase`,
+ * `IssueLoginCodeUseCase`, `RedeemLoginTokenUseCase`) — nach Vorbild von
  * `App\Logic\Membership\MemberAccess\Model\MemberAccessToken`.
  *
- * Anders als dort: einmalig verwendbar (`$consumedAt`), weil das Einlösen hier eine volle
- * Redaktions-Sitzung eröffnet statt nur wiederholte, rein lesende Abrufe zu erlauben. Und ohne
- * zweiten Faktor (kein separates Passwort): eine Admin-Benutzer-E-Mail-Adresse identifiziert genau
- * eine Person, nicht — wie bei „Meine Mitgliedschaft" — potenziell einen ganzen Haushalt.
+ * Den Token erhält ausschließlich der anfragende Browser, den sechsstelligen Code (`$codeHash`)
+ * ausschließlich das Postfach. Nur beides zusammen meldet an: Wer nur die Mail mitliest, kommt so
+ * ebenso wenig hinein wie jemand, der nur die Anfrage abschickt. Nach `MAX_FAILED_ATTEMPTS` falschen
+ * Codes ist die Anmeldung gesperrt, weil der Code wenig Entropie hat (deshalb auch langsam gehasht,
+ * siehe `AccessCodeHasher`). Einmal verwendbar (`$consumedAt`), da das Einlösen eine volle
+ * Redaktions-Sitzung eröffnet; eine neue Anfrage verbraucht alle noch offenen derselben Adresse.
  *
- * Der eigentliche Token wird nie im Klartext gespeichert, nur sein SHA-256-Hash (`$tokenHash`) —
- * der Token selbst ist bereits hochentropisch (siehe `SecureTokenGeneratorInterface`), ein
- * gesalzener/iterativer Hash ist für das Nachschlagen per exaktem Hash-Vergleich nicht nötig.
+ * Der Token wird nur als SHA-256-Hash gespeichert (hochentropisch, per exaktem Hash nachschlagbar).
  */
 readonly class LoginToken
 {
+    public const int MAX_FAILED_ATTEMPTS = 5;
+    public const int VALIDITY_MINUTES = 10;
+
     public function __construct(
         public string $id,
         public string $email,
         public string $tokenHash,
         public \DateTimeImmutable $expiresAt,
+        public string $codeHash,
+        public int $failedAttempts = 0,
         public ?\DateTimeImmutable $consumedAt = null,
     ) {
         if (trim($this->email) === '' || filter_var($this->email, FILTER_VALIDATE_EMAIL) === false) {
@@ -32,6 +37,12 @@ readonly class LoginToken
         }
         if (trim($this->tokenHash) === '') {
             throw new BusinessRuleViolationException('Der Token-Hash ist erforderlich.');
+        }
+        if (trim($this->codeHash) === '') {
+            throw new BusinessRuleViolationException('Der Code-Hash ist erforderlich.');
+        }
+        if ($this->failedAttempts < 0) {
+            throw new BusinessRuleViolationException('Die Zahl der Fehlversuche darf nicht negativ sein.');
         }
     }
 
@@ -43,5 +54,10 @@ readonly class LoginToken
     public function isConsumed(): bool
     {
         return $this->consumedAt !== null;
+    }
+
+    public function isLocked(): bool
+    {
+        return $this->failedAttempts >= self::MAX_FAILED_ATTEMPTS;
     }
 }

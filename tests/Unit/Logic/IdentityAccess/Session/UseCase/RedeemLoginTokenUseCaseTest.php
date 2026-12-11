@@ -2,8 +2,9 @@
 
 namespace App\Tests\Unit\Logic\IdentityAccess\Session\UseCase;
 
+use App\Logic\Common\AccessCodeHasher;
 use App\Logic\Common\ClockInterface;
-use App\Logic\IdentityAccess\LoginToken\Exception\InvalidLoginTokenException;
+use App\Logic\IdentityAccess\LoginToken\Exception\InvalidLoginCodeException;
 use App\Logic\IdentityAccess\LoginToken\Manager\LoginTokenManagerInterface;
 use App\Logic\IdentityAccess\LoginToken\Model\LoginToken;
 use App\Logic\IdentityAccess\Session\Dto\IssuedSession;
@@ -19,15 +20,18 @@ use PHPUnit\Framework\TestCase;
 final class RedeemLoginTokenUseCaseTest extends TestCase
 {
     private const string NOW = '2026-06-01T10:00:00+02:00';
+    private const string CODE = '482913';
+
+    private static ?string $codeHash = null;
 
     public function testThrowsForAnUnknownToken(): void
     {
         $tokens = $this->createStub(LoginTokenManagerInterface::class);
         $tokens->method('findByHash')->willReturn(null);
 
-        $this->expectException(InvalidLoginTokenException::class);
+        $this->expectException(InvalidLoginCodeException::class);
 
-        $this->useCase($tokens)->execute('raw-token');
+        $this->useCase($tokens)->execute('raw-token', self::CODE);
     }
 
     public function testThrowsForAnExpiredToken(): void
@@ -35,9 +39,9 @@ final class RedeemLoginTokenUseCaseTest extends TestCase
         $tokens = $this->createStub(LoginTokenManagerInterface::class);
         $tokens->method('findByHash')->willReturn($this->token(expiresAt: new \DateTimeImmutable('2026-06-01T09:59:59+02:00')));
 
-        $this->expectException(InvalidLoginTokenException::class);
+        $this->expectException(InvalidLoginCodeException::class);
 
-        $this->useCase($tokens)->execute('raw-token');
+        $this->useCase($tokens)->execute('raw-token', self::CODE);
     }
 
     public function testThrowsForAnAlreadyConsumedToken(): void
@@ -45,9 +49,33 @@ final class RedeemLoginTokenUseCaseTest extends TestCase
         $tokens = $this->createStub(LoginTokenManagerInterface::class);
         $tokens->method('findByHash')->willReturn($this->token(consumedAt: new \DateTimeImmutable('2026-06-01T09:00:00+02:00')));
 
-        $this->expectException(InvalidLoginTokenException::class);
+        $this->expectException(InvalidLoginCodeException::class);
 
-        $this->useCase($tokens)->execute('raw-token');
+        $this->useCase($tokens)->execute('raw-token', self::CODE);
+    }
+
+    /** Nach fünf Fehlversuchen hilft auch der richtige Code nicht mehr. */
+    public function testThrowsForALockedTokenEvenWithTheRightCode(): void
+    {
+        $tokens = $this->createMock(LoginTokenManagerInterface::class);
+        $tokens->method('findByHash')->willReturn($this->token(failedAttempts: LoginToken::MAX_FAILED_ATTEMPTS));
+        $tokens->expects(self::never())->method('consume');
+
+        $this->expectException(InvalidLoginCodeException::class);
+
+        $this->useCase($tokens)->execute('raw-token', self::CODE);
+    }
+
+    public function testCountsAFailedAttemptForAWrongCode(): void
+    {
+        $tokens = $this->createMock(LoginTokenManagerInterface::class);
+        $tokens->method('findByHash')->willReturn($this->token());
+        $tokens->expects(self::once())->method('recordFailedAttempt')->with('token-1');
+        $tokens->expects(self::never())->method('consume');
+
+        $this->expectException(InvalidLoginCodeException::class);
+
+        $this->useCase($tokens)->execute('raw-token', '000000');
     }
 
     public function testThrowsWhenNoUserExistsForTheTokenEmail(): void
@@ -57,9 +85,9 @@ final class RedeemLoginTokenUseCaseTest extends TestCase
         $users = $this->createStub(UserManagerInterface::class);
         $users->method('findByEmail')->willReturn(null);
 
-        $this->expectException(InvalidLoginTokenException::class);
+        $this->expectException(InvalidLoginCodeException::class);
 
-        $this->useCase($tokens, $users)->execute('raw-token');
+        $this->useCase($tokens, $users)->execute('raw-token', self::CODE);
     }
 
     public function testThrowsWhenTheUserIsSuspended(): void
@@ -69,17 +97,31 @@ final class RedeemLoginTokenUseCaseTest extends TestCase
         $users = $this->createStub(UserManagerInterface::class);
         $users->method('findByEmail')->willReturn($this->user(active: false));
 
-        $this->expectException(InvalidLoginTokenException::class);
+        $this->expectException(InvalidLoginCodeException::class);
 
-        $this->useCase($tokens, $users)->execute('raw-token');
+        $this->useCase($tokens, $users)->execute('raw-token', self::CODE);
+    }
+
+    /** Zwei gleichzeitige Einlöseversuche: nur der erste, der die Anmeldung verbraucht, meldet an. */
+    public function testThrowsWhenTheTokenWasConsumedConcurrently(): void
+    {
+        $tokens = $this->createStub(LoginTokenManagerInterface::class);
+        $tokens->method('findByHash')->willReturn($this->token());
+        $tokens->method('consume')->willReturn(false);
+        $issuer = $this->createMock(SessionTokenIssuer::class);
+        $issuer->expects(self::never())->method('issueInitial');
+
+        $this->expectException(InvalidLoginCodeException::class);
+
+        $this->useCase($tokens, issuer: $issuer)->execute('raw-token', self::CODE);
     }
 
     /**
-     * Kernstück: der Token wird über den SHA-256-Hash nachgeschlagen, als eingelöst markiert
-     * (kann kein zweites Mal verwendet werden), `lastLoginAt` wird auf jetzt gesetzt, und ein neues
-     * Access-/Refresh-Token-Paar wird für den Benutzer ausgestellt.
+     * Kernstück: der Token wird über den SHA-256-Hash nachgeschlagen, mit dem richtigen Code
+     * verbraucht (kann kein zweites Mal verwendet werden), `lastLoginAt` wird auf jetzt gesetzt, und
+     * ein neues Access-/Refresh-Token-Paar wird für den Benutzer ausgestellt.
      */
-    public function testMarksTheTokenConsumedRecordsLoginAndIssuesASession(): void
+    public function testConsumesTheTokenRecordsLoginAndIssuesASession(): void
     {
         $now = new \DateTimeImmutable(self::NOW);
 
@@ -90,7 +132,8 @@ final class RedeemLoginTokenUseCaseTest extends TestCase
 
                 return $this->token();
             });
-        $tokens->expects(self::once())->method('markConsumed')->with('token-1', $now);
+        $tokens->expects(self::once())->method('consume')->with('token-1', $now)->willReturn(true);
+        $tokens->expects(self::never())->method('recordFailedAttempt');
 
         $savedUser = null;
         $users = $this->createMock(UserManagerInterface::class);
@@ -107,7 +150,7 @@ final class RedeemLoginTokenUseCaseTest extends TestCase
         $issuer = $this->createMock(SessionTokenIssuer::class);
         $issuer->expects(self::once())->method('issueInitial')->with('user-1')->willReturn($issuedTokens);
 
-        $session = $this->useCase($tokens, $users, $issuer, $now)->execute('raw-token');
+        $session = $this->useCase($tokens, $users, $issuer, $now)->execute('raw-token', self::CODE);
 
         self::assertNotNull($savedUser);
         self::assertEquals($now, $savedUser->lastLoginAt);
@@ -132,17 +175,25 @@ final class RedeemLoginTokenUseCaseTest extends TestCase
             $tokens,
             $users ?? $defaultUsers,
             $issuer ?? $this->createStub(SessionTokenIssuer::class),
+            new AccessCodeHasher(),
             $clock,
         );
     }
 
-    private function token(?\DateTimeImmutable $expiresAt = null, ?\DateTimeImmutable $consumedAt = null): LoginToken
-    {
+    private function token(
+        ?\DateTimeImmutable $expiresAt = null,
+        ?\DateTimeImmutable $consumedAt = null,
+        int $failedAttempts = 0,
+    ): LoginToken {
+        self::$codeHash ??= (new AccessCodeHasher())->hash(self::CODE);
+
         return new LoginToken(
             id: 'token-1',
             email: 'erika@example.test',
             tokenHash: hash('sha256', 'raw-token'),
             expiresAt: $expiresAt ?? new \DateTimeImmutable('2026-06-01T10:05:00+02:00'),
+            codeHash: self::$codeHash,
+            failedAttempts: $failedAttempts,
             consumedAt: $consumedAt,
         );
     }

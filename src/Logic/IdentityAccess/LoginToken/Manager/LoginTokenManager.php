@@ -24,8 +24,18 @@ readonly class LoginTokenManager implements LoginTokenManagerInterface
         return $this->processor->save($token);
     }
 
-    public function markConsumed(string $id, \DateTimeImmutable $consumedAt): void
+    public function consume(string $id, \DateTimeImmutable $consumedAt): bool
     {
-        $this->processor->markConsumed($id, $consumedAt);
+        return $this->processor->consume($id, $consumedAt);
+    }
+
+    public function consumeOpenForEmail(string $email, \DateTimeImmutable $consumedAt): void
+    {
+        $this->processor->consumeOpenForEmail($email, $consumedAt);
+    }
+
+    public function recordFailedAttempt(string $id): void
+    {
+        $this->processor->recordFailedAttempt($id);
     }
 }

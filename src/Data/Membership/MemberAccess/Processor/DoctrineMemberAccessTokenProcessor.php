@@ -14,7 +14,8 @@ use Doctrine\ORM\EntityManagerInterface;
  * „update“-Zweig wie bei den übrigen Prozessoren. Ausnahmen sind gezielte, atomare Einzel-Updates:
  * der Fehlversuchszähler (damit parallele Versuche nicht verloren gehen), die einmalige Anmeldung
  * (nur solange noch keine Sitzung besteht, damit ein Code nicht zweimal eingelöst werden kann) und
- * nach einer Zahler-Übertragung mit neuer Hauptnummer die Bindung an die neue Hauptnummer.
+ * nach einer Zahler-Übertragung mit neuer Hauptnummer die Bindung an die neue Hauptnummer. Gelöscht
+ * werden Zugänge beim Abmelden und, solange noch nicht angemeldet, bei einer neuen Anfrage.
  */
 readonly class DoctrineMemberAccessTokenProcessor implements MemberAccessTokenProcessorInterface
 {
@@ -67,6 +68,17 @@ readonly class DoctrineMemberAccessTokenProcessor implements MemberAccessTokenPr
             ->delete(MemberAccessTokenEntity::class, 'record')
             ->where('record.id = :id')
             ->setParameter('id', $id)
+            ->getQuery()
+            ->execute();
+    }
+
+    public function deletePendingForEmail(string $email): void
+    {
+        $this->entityManager->createQueryBuilder()
+            ->delete(MemberAccessTokenEntity::class, 'record')
+            ->where('record.email = :email')
+            ->andWhere('record.sessionHash IS NULL')
+            ->setParameter('email', $email)
             ->getQuery()
             ->execute();
     }

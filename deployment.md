@@ -202,14 +202,14 @@ Webspace kein dauerhafter Worker und kein Cron läuft.
    auf einen echten Mailserver zeigen; mit `null://null` würden Mails stillschweigend verworfen.
 
 3. **Derzeit ungenutzt:** Bis die Domain bei Brevo authentifiziert ist (siehe Ende dieses Schritts), gehen
-   auch Anmelde- und Zugangslinks über `MAILER_DSN`. Danach lassen sie sich in `RequestLoginUseCase` und
+   auch Anmelde- und Zugangscodes über `MAILER_DSN`. Danach lassen sie sich in `IssueLoginCodeUseCase` und
    `RequestMemberAccessUseCase` wieder auf `MailDelivery::Express` stellen.
 
-   Zeitkritische Mails (Anmeldelink für `/admin`, Zugangslink für „Meine Mitgliedschaft“, siehe
+   Zeitkritische Mails (Anmeldecode für `/admin`, Zugangscode für „Meine Mitgliedschaft“, siehe
    `MailDelivery::Express`) gehen in Prod über Brevo (`smtp-relay.brevo.com:587`, Login
    `c032a9001@smtp-brevo.com`, siehe `config/packages/mailer.yaml`), alle anderen direkt über `MAILER_DSN`.
-   So bleibt das Brevo-Tageskontingent für die Links frei. Lehnt Brevo ab (z. B. Kontingent erschöpft),
-   gehen auch die Links über `MAILER_DSN`. Nimmt Brevo eine Mail an und verwirft sie danach (z. B. bei nicht
+   So bleibt das Brevo-Tageskontingent für die Codes frei. Lehnt Brevo ab (z. B. Kontingent erschöpft),
+   gehen auch die Codes über `MAILER_DSN`. Nimmt Brevo eine Mail an und verwirft sie danach (z. B. bei nicht
    verifizierter Domain), greift der Ausweichweg nicht; das zeigt nur das Versandlog im Brevo-Dashboard. Der
    SMTP-Schlüssel liegt im Symfony-Secrets-Vault:
 

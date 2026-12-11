@@ -14,6 +14,8 @@ readonly class LoginTokenMapper
             email: $entity->getEmail(),
             tokenHash: $entity->getTokenHash(),
             expiresAt: $entity->getExpiresAt(),
+            codeHash: $entity->getCodeHash(),
+            failedAttempts: $entity->getFailedAttempts(),
             consumedAt: $entity->getConsumedAt(),
         );
     }
@@ -25,6 +27,8 @@ readonly class LoginTokenMapper
             email: $token->email,
             tokenHash: $token->tokenHash,
             expiresAt: $token->expiresAt,
+            codeHash: $token->codeHash,
+            failedAttempts: $token->failedAttempts,
             consumedAt: $token->consumedAt,
         );
     }

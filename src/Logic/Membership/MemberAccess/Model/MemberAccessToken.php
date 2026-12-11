@@ -14,7 +14,7 @@ use App\Logic\Common\Exception\BusinessRuleViolationException;
  *    den sechsstelligen Code (`$codeHash`) ausschließlich das Postfach. Nur beides zusammen meldet an
  *    (`VerifyMemberAccessCodeUseCase`) — wer nur die Mail mitliest, kommt so ebenso wenig hinein wie
  *    jemand, der nur die Anfrage abschickt. Nach `MAX_FAILED_ATTEMPTS` falschen Codes ist der Zugang
- *    gesperrt, weil der Code wenig Entropie hat (deshalb auch langsam gehasht, `MemberAccessCodeHasher`).
+ *    gesperrt, weil der Code wenig Entropie hat (deshalb auch langsam gehasht, `AccessCodeHasher`).
  * 2. Sitzung: Mit dem richtigen Code wird der Zugang einmalig angemeldet (`$sessionHash`, eigenes
  *    Geheimnis im httpOnly-Cookie, `$expiresAt` neu gesetzt). Ab dann prüfen alle Aufrufe nur noch die
  *    Sitzung (`ResolveMemberAccessSessionUseCase`); Token und Code lassen sich nicht erneut einlösen.

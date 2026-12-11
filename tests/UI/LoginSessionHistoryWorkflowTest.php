@@ -8,6 +8,7 @@ use App\Logic\IdentityAccess\User\Model\ModuleAccess;
 use App\Logic\IdentityAccess\User\Model\ModuleRole;
 use App\Logic\IdentityAccess\User\Model\Role;
 use App\Logic\IdentityAccess\User\UseCase\CreateUserUseCase;
+use App\Tests\Support\FixedAccessCodeGenerator;
 use App\Tests\Support\FixedSecureTokenGenerator;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -76,7 +77,7 @@ final class LoginSessionHistoryWorkflowTest extends WebTestCase
     private function login(): string
     {
         $this->client->jsonRequest('POST', '/api/auth/v1/login-requests', ['email' => self::EMAIL]);
-        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN], ['HTTP_USER_AGENT' => self::USER_AGENT]);
+        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN, 'code' => FixedAccessCodeGenerator::CODE], ['HTTP_USER_AGENT' => self::USER_AGENT]);
         self::assertResponseIsSuccessful();
         $csrfToken = $this->responseData()['csrfToken'];
         self::assertIsString($csrfToken);

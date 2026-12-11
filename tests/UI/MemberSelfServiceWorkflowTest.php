@@ -549,7 +549,7 @@ final class MemberSelfServiceWorkflowTest extends WebTestCase
             moduleAccess: $moduleAccess,
         ));
         $this->client->jsonRequest('POST', '/api/auth/v1/login-requests', ['email' => $email]);
-        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN]);
+        $this->client->jsonRequest('POST', '/api/auth/v1/login', ['token' => FixedSecureTokenGenerator::TOKEN, 'code' => FixedAccessCodeGenerator::CODE]);
         self::assertResponseIsSuccessful();
 
         return $this->string($this->responseData(), 'csrfToken');

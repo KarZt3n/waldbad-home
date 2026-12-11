@@ -1,14 +1,14 @@
 <?php
 
-namespace App\Logic\Membership\MemberAccess\Service;
+namespace App\Logic\Common;
 
 /**
- * Hashing für den per Mail verschickten Zugangscode (siehe `MemberAccessToken::$codeHash`,
- * `AccessCodeGeneratorInterface`) — wie beim PIN-Schutz (`PinHasher`) ein langsames
+ * Hashing für per Mail verschickte Einmalcodes (siehe `AccessCodeGeneratorInterface`, genutzt von
+ * `MemberAccessToken::$codeHash` und `LoginToken::$codeHash`) — wie beim PIN-Schutz (`PinHasher`) ein langsames
  * `password_hash`, da der sechsstellige Code (anders als der Token selbst) wenig Entropie hat und
  * daher gegen Offline-Brute-Force auf die Datenbank geschützt werden muss.
  */
-readonly class MemberAccessCodeHasher
+readonly class AccessCodeHasher
 {
     /** Vergleichswert für unbekannte Tokens, damit die Antwortzeit nicht verrät, ob ein Token existiert. */
     private const string DUMMY_HASH = '$2y$12$rIIdYp2pRa7OutAnJNsizulIS/uVU55TjtNRY4GQ5rHpbnpkDZ9LW';

@@ -3,8 +3,7 @@
 namespace App\UI\IdentityAccess\Http;
 
 use App\Logic\IdentityAccess\Authentication\Query\GetAuthenticationIdentityQuery;
-use App\Logic\Common\Messaging\AsyncEventPublisherInterface;
-use App\Logic\IdentityAccess\LoginToken\Event\LoginRequestedEvent;
+use App\Logic\IdentityAccess\LoginToken\UseCase\RequestLoginUseCase;
 use App\Logic\IdentityAccess\Session\Dto\AuthenticatedSession;
 use App\Logic\IdentityAccess\Session\Dto\IssuedSession;
 use App\Logic\IdentityAccess\Session\Model\LoginSession;
@@ -32,8 +31,8 @@ use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\Component\Security\Http\Attribute\CurrentUser;
 
 /**
- * Passwortlose Anmeldung fürs Redaktions-Backend: E-Mail-Adresse → Anmeldelink per Mail
- * (`RequestLoginUseCase`) → Einlösen des Links stellt Access- und Refresh-Token aus
+ * Passwortlose Anmeldung fürs Redaktions-Backend: E-Mail-Adresse → Token an den Browser, Code per
+ * Mail (`RequestLoginUseCase`) → Token und Code zusammen stellen Access- und Refresh-Token aus
  * (`RedeemLoginTokenUseCase`, siehe `App\Logic\IdentityAccess\Session\Service\SessionTokenIssuer`
  * für die Lebensdauer-Regeln). Der Access-Token wird bei jedem Request über
  * `CookieAccessTokenExtractor`/`AccessTokenHandler` neu geprüft; `refresh()` rotiert das
@@ -50,28 +49,33 @@ readonly class AuthenticationController
         private GetAuthenticationIdentityQuery $identityQuery,
         private RateLimiterFactory $loginRequestLimiter,
         private RateLimiterFactory $loginSessionLimiter,
-        private AsyncEventPublisherInterface $eventPublisher,
+        private RateLimiterFactory $loginCodeAccountLimiter,
     ) {
     }
 
+    /**
+     * Fordert einen Anmeldecode an. Antwortet absichtlich immer gleich, samt Token (auch wenn die
+     * Adresse zu keinem Benutzer gehört) — siehe `RequestLoginUseCase`. Neben dem Limit je IP gilt
+     * eines je E-Mail-Adresse (als Hash, damit keine Adressen im Cache landen), unabhängig davon, ob
+     * es die Adresse gibt.
+     */
     #[Route('/login-requests', name: 'api_login_request', methods: ['POST'])]
-    public function requestLogin(Request $request): JsonResponse
+    public function requestLogin(Request $request, RequestLoginUseCase $useCase): JsonResponse
     {
         $email = trim($request->getPayload()->getString('email'));
         if ($email === '') {
             throw new BadRequestHttpException('Die E-Mail-Adresse ist erforderlich.');
         }
 
-        $limit = $this->loginRequestLimiter->create($request->getClientIp() ?? 'unknown')->consume();
-        if (!$limit->isAccepted()) {
-            $retryAfterSeconds = $limit->getRetryAfter()->getTimestamp() - time();
-            throw new TooManyRequestsHttpException($retryAfterSeconds, RateLimitMessage::exceeded($retryAfterSeconds));
-        }
+        self::consumeLimit($this->loginRequestLimiter, $request->getClientIp() ?? 'unknown');
+        self::consumeLimit($this->loginCodeAccountLimiter, hash('sha256', mb_strtolower($email)));
 
-        $this->eventPublisher->publish(new LoginRequestedEvent($email));
+        $login = $useCase->execute($email);
 
         return new JsonResponse([
-            'message' => 'Falls diese E-Mail-Adresse hinterlegt ist, wird ein Anmeldelink verschickt.',
+            'message' => 'Falls diese E-Mail-Adresse hinterlegt ist, haben wir dir soeben einen Code geschickt.',
+            'accessToken' => $login->accessToken,
+            'validMinutes' => $login->validMinutes,
         ], JsonResponse::HTTP_ACCEPTED);
     }
 
@@ -79,17 +83,23 @@ readonly class AuthenticationController
     public function login(Request $request, RedeemLoginTokenUseCase $useCase): JsonResponse
     {
         $token = trim($request->getPayload()->getString('token'));
-        if ($token === '') {
-            throw new BadRequestHttpException('Der Anmeldelink ist unvollständig.');
+        $code = preg_replace('/[\s-]+/u', '', $request->getPayload()->getString('code')) ?? '';
+        if ($token === '' || $code === '') {
+            throw new BadRequestHttpException('Token und Code sind erforderlich.');
         }
 
-        $limit = $this->loginSessionLimiter->create($request->getClientIp() ?? 'unknown')->consume();
+        self::consumeLimit($this->loginSessionLimiter, $request->getClientIp() ?? 'unknown');
+
+        return $this->sessionResponse($request, $useCase->execute($token, $code, $this->userAgent($request)));
+    }
+
+    private static function consumeLimit(RateLimiterFactory $limiter, string $key): void
+    {
+        $limit = $limiter->create($key)->consume();
         if (!$limit->isAccepted()) {
             $retryAfterSeconds = $limit->getRetryAfter()->getTimestamp() - time();
             throw new TooManyRequestsHttpException($retryAfterSeconds, RateLimitMessage::exceeded($retryAfterSeconds));
         }
-
-        return $this->sessionResponse($request, $useCase->execute($token, $this->userAgent($request)));
     }
 
     #[Route('/refresh', name: 'api_auth_refresh', methods: ['POST'])]

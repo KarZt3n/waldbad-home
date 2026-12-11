@@ -98,7 +98,7 @@ final class NotificationMailerTest extends TestCase
         ));
 
         $this->mailerFor($manager, $mailer)
-            ->sendTo('admin@example.test', MailTemplateKey::AdminLoginMagicLink, ['link' => 'https://example.test'], MailDelivery::Express);
+            ->sendTo('admin@example.test', MailTemplateKey::AdminLoginCode, ['code' => '123456'], MailDelivery::Express);
     }
 
     /** Gmail und andere Webmailer entfernen `data:`-Bilder; das Logo muss als eingebettetes Bild (CID) mitgehen. */
