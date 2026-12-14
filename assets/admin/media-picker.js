@@ -9,7 +9,7 @@
 import {element, field, formMessage, request, toast} from '../core.js';
 import {emptyState, searchField, treeLayout} from './ui.js';
 import {canEditModule} from './session.js';
-import {ACCEPTED_FILE_TYPES, ACCEPTED_IMAGE_TYPES, folderLabel, formatFileSize, pickFiles, slugifyFolderName, webpToggle} from './media.js';
+import {ACCEPTED_FILE_TYPES, ACCEPTED_IMAGE_TYPES, folderLabel, formatFileSize, pickFiles, previewSrc, slugifyFolderName, webpToggle} from './media.js';
 
 const TREE_LAYOUT = {storageKey: 'waldbad.admin.tree-width.media-picker', defaultWidth: 'minmax(13rem, 17rem)'};
 
@@ -229,7 +229,7 @@ const openMediaPicker = async ({kind, onSelect, getUploadSource = null, multiple
 
         card.append(...[
             element('div', {className: 'media-card-preview', children: [image.isImage
-                ? element('img', {attributes: {src: image.url, alt: '', loading: 'lazy'}})
+                ? element('img', {attributes: {src: previewSrc(image), alt: '', loading: 'lazy'}})
                 : element('span', {className: 'media-file-type', text: MEDIA_FILE_TYPE_LABEL(image)})]}),
             element('strong', {text: image.originalName, attributes: {title: image.originalName}}),
             mediaDetailsRow(image.width && image.height ? `${image.width} × ${image.height} px` : null, formatFileSize(image.size)),

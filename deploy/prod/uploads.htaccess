@@ -3,10 +3,11 @@
     Require all denied
 </FilesMatch>
 
-# Ersetzte Dateien behalten ihre URL, daher nur begrenzt cachen; danach prüft der Browser per ETag/Last-Modified.
+# Ersetzte Dateien und Bilder behalten ihre URL, daher nur kurz cachen (Bilder 15 Minuten); danach fragt der
+# Browser per ETag/Last-Modified nach und lädt nur Geändertes neu.
 <IfModule mod_headers.c>
     <FilesMatch "\.(?:jpe?g|png|gif|webp|avif|bmp|svg)$">
-        Header set Cache-Control "public, max-age=604800"
+        Header set Cache-Control "public, max-age=900, must-revalidate"
     </FilesMatch>
     <FilesMatch "\.(?:pdf|docx?|xlsx?|pptx?|odt|ods|txt|csv|zip)$">
         Header set Cache-Control "public, max-age=3600, must-revalidate"

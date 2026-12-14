@@ -56,7 +56,7 @@ final class MediaLibraryWorkflowTest extends WebTestCase
     {
         $headers = ['HTTP_X_CSRF_TOKEN' => $this->loginAsAdmin()];
 
-        $originalUrl = $this->upload('/api/admin/v1/media-library', 'mediathek-test-original.png', $headers, ['folder' => 'media', 'source' => 'Foto: Verein'])['url'];
+        $originalUrl = $this->upload('/api/admin/v1/media-library', 'mediathek-test-original.png', $headers, ['folder' => 'media', 'source' => 'Foto: Verein', 'convertToWebp' => '0'])['url'];
         self::assertIsString($originalUrl);
 
         $this->client->jsonRequest('POST', '/api/admin/v1/pages', [
@@ -114,7 +114,7 @@ final class MediaLibraryWorkflowTest extends WebTestCase
         $replacementImage = $this->map($replacement['file']);
         $replacementUrl = $replacementImage['url'];
         self::assertIsString($replacementUrl);
-        self::assertNotSame($originalUrl, $replacementUrl);
+        self::assertSame(str_replace('.png', '.webp', $originalUrl), $replacementUrl);
         self::assertSame('Foto: Verein', $replacementImage['source']);
         self::assertFileDoesNotExist($this->publicPath($originalUrl));
         self::assertNull($this->findLibraryItem($originalUrl));
@@ -251,11 +251,15 @@ final class MediaLibraryWorkflowTest extends WebTestCase
 
             $result = $this->upload('/api/admin/v1/media-library/replace', 'Vorstand Neu.jpg', $headers, ['url' => $oldUrl], $jpg);
 
+            // Erst wechselt die Endung (.jpeg → .webp), danach wird dieselbe Adresse überschrieben; der Name bleibt.
             $newUrl = $this->map($result['file'])['url'];
-            self::assertIsString($newUrl);
-            self::assertNotSame($oldUrl, $newUrl);
-            self::assertNull($this->findLibraryItem($oldUrl));
+            self::assertSame('/uploads/'.self::TEST_FOLDER.'/vorstand.webp', $newUrl);
+            self::assertSame('Vorstand Neu.webp', $this->map($result['file'])['originalName']);
+            if ($oldUrl !== $newUrl) {
+                self::assertNull($this->findLibraryItem($oldUrl));
+            }
             self::assertSame($width, $this->libraryItem($newUrl)['width']);
+            self::assertSame([], glob($directory.'/*.bak') ?: []);
             $oldUrl = $newUrl;
         }
     }

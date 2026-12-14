@@ -50,28 +50,43 @@ final class MediaFileUseCasesTest extends TestCase
         (new DeleteMediaFileUseCase($storage, $usages))->execute('/uploads/media/fehlt.png');
     }
 
-    public function testReplacingAnImageStoresItInTheSameFolderAndRedirectsReferences(): void
+    public function testReplacingAnImageWithANewExtensionRedirectsReferences(): void
     {
         $storage = $this->createMock(MediaLibraryStorageInterface::class);
         $storage->method('find')->willReturn($this->file('/uploads/bilder/alt.png', source: 'Foto: Verein'));
-        $storage->expects(self::once())->method('store')
-            ->with('bilder', self::callback(static fn (MediaUpload $upload): bool => $upload->source === 'Foto: Verein'))
-            ->willReturn($this->file('/uploads/bilder/neu.png'));
+        $storage->expects(self::once())->method('replaceImage')
+            ->with('/uploads/bilder/alt.png', self::callback(static fn (MediaUpload $upload): bool => $upload->source === 'Foto: Verein'))
+            ->willReturn($this->file('/uploads/bilder/alt.webp'));
         $storage->expects(self::once())->method('delete')->with('/uploads/bilder/alt.png');
         $usages = $this->createMock(MediaUsageSourceInterface::class);
-        $usages->expects(self::once())->method('replaceReferences')->with('/uploads/bilder/alt.png', '/uploads/bilder/neu.png')->willReturn(2);
+        $usages->expects(self::once())->method('replaceReferences')->with('/uploads/bilder/alt.png', '/uploads/bilder/alt.webp')->willReturn(2);
 
         $response = (new ReplaceMediaFileUseCase($storage, $usages))->execute(new ReplaceMediaFileRequest('/uploads/bilder/alt.png', $this->upload()));
 
-        self::assertSame('/uploads/bilder/neu.png', $response->file->url);
+        self::assertSame('/uploads/bilder/alt.webp', $response->file->url);
         self::assertSame(2, $response->updatedReferences);
+    }
+
+    public function testReplacingAnImageWithTheSameExtensionKeepsUrlAndReferences(): void
+    {
+        $storage = $this->createMock(MediaLibraryStorageInterface::class);
+        $storage->method('find')->willReturn($this->file('/uploads/bilder/joerg.webp'));
+        $storage->method('replaceImage')->willReturn($this->file('/uploads/bilder/joerg.webp'));
+        $storage->expects(self::never())->method('delete');
+        $usages = $this->createMock(MediaUsageSourceInterface::class);
+        $usages->expects(self::never())->method('replaceReferences');
+
+        $response = (new ReplaceMediaFileUseCase($storage, $usages))->execute(new ReplaceMediaFileRequest('/uploads/bilder/joerg.webp', $this->upload()));
+
+        self::assertSame('/uploads/bilder/joerg.webp', $response->file->url);
+        self::assertSame(0, $response->updatedReferences);
     }
 
     public function testFailedReferenceUpdateKeepsTheOldImageAndDiscardsTheReplacement(): void
     {
         $storage = $this->createMock(MediaLibraryStorageInterface::class);
         $storage->method('find')->willReturn($this->file('/uploads/bilder/alt.jpeg'));
-        $storage->method('store')->willReturn($this->file('/uploads/bilder/alt.webp'));
+        $storage->method('replaceImage')->willReturn($this->file('/uploads/bilder/alt.webp'));
         $storage->expects(self::once())->method('delete')->with('/uploads/bilder/alt.webp');
         $replacements = [];
         $usages = $this->createMock(MediaUsageSourceInterface::class);
@@ -98,8 +113,8 @@ final class MediaFileUseCasesTest extends TestCase
     {
         $storage = $this->createMock(MediaLibraryStorageInterface::class);
         $storage->method('find')->willReturn($this->file('/uploads/bilder/alt.png'));
-        $storage->method('store')->willReturn($this->file('/uploads/bilder/neu.pdf', 'application/pdf'));
-        $storage->expects(self::once())->method('delete')->with('/uploads/bilder/neu.pdf');
+        $storage->method('replaceImage')->willThrowException(new BusinessRuleViolationException('Ein Bild kann nur durch ein anderes Bild ersetzt werden.'));
+        $storage->expects(self::never())->method('delete');
         $usages = $this->createMock(MediaUsageSourceInterface::class);
         $usages->expects(self::never())->method('replaceReferences');
 
@@ -111,7 +126,7 @@ final class MediaFileUseCasesTest extends TestCase
     {
         $storage = $this->createMock(MediaLibraryStorageInterface::class);
         $storage->method('find')->willReturn($this->file('/uploads/dokumente/satzung.pdf', 'application/pdf'));
-        $storage->expects(self::never())->method('store');
+        $storage->expects(self::never())->method('replaceImage');
         $storage->expects(self::once())->method('overwrite')->with('/uploads/dokumente/satzung.pdf')
             ->willReturn($this->file('/uploads/dokumente/satzung.pdf', 'application/pdf'));
         $usages = $this->createMock(MediaUsageSourceInterface::class);

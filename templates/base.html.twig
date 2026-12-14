@@ -7,9 +7,10 @@
         {% block meta %}
             <meta name="description" content="Natürlich baden ohne Chlor im chemie- und barrierefreien Waldbad Borkheide.">
         {% endblock %}
-        {% set site_logo = constant('App\\Logic\\Common\\SiteLogo::DEFAULT_URL') %}
-        <link rel="icon" href="{{ site_logo }}" type="image/png">
-        <link rel="apple-touch-icon" href="{{ site_logo }}">
+        {# Eigene kleine Symbole statt des Logos: das Logo ist über 200 KB groß und würde sonst zusätzlich zum Kopfzeilenlogo geladen. #}
+        <link rel="icon" href="/icons/favicon-32.png" sizes="32x32" type="image/png">
+        <link rel="icon" href="/icons/favicon-192.png" sizes="192x192" type="image/png">
+        <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
         <title>{% block title %}Waldbad Borkheide{% endblock %}</title>
         {% block stylesheets %}
         {% endblock %}

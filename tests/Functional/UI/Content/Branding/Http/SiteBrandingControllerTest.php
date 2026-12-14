@@ -38,6 +38,11 @@ final class SiteBrandingControllerTest extends WebTestCase
         $this->client->request('GET', '/meine-mitgliedschaft');
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('#app[data-logo-url="'.SiteLogo::DEFAULT_URL.'"]');
+        self::assertSelectorNotExists('link[href="'.SiteLogo::DEFAULT_URL.'"]');
+        foreach (['/icons/favicon-32.png', '/icons/favicon-192.png', '/icons/apple-touch-icon.png'] as $icon) {
+            self::assertSelectorExists('link[href="'.$icon.'"]');
+            self::assertFileExists(dirname(__DIR__, 6).'/public'.$icon);
+        }
 
         $csrfToken = $this->login('logo-publisher@example.test', ModuleRole::Publisher);
         $this->client->jsonRequest('PUT', '/api/admin/v1/site-branding', ['logoUrl' => '/uploads/logos/neu.png'], ['HTTP_X_CSRF_TOKEN' => $csrfToken]);

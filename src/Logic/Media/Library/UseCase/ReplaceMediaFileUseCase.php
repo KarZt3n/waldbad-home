@@ -2,7 +2,6 @@
 
 namespace App\Logic\Media\Library\UseCase;
 
-use App\Logic\Common\Exception\BusinessRuleViolationException;
 use App\Logic\Media\Library\Dto\ReplaceMediaFileRequest;
 use App\Logic\Media\Library\Dto\ReplaceMediaFileResponse;
 use App\Logic\Media\Library\Exception\MediaFileNotFoundException;
@@ -10,10 +9,11 @@ use App\Logic\Media\Library\MediaLibraryStorageInterface;
 use App\Logic\Media\Library\MediaUsageSourceInterface;
 
 /**
- * Bilder erhalten eine neue URL im selben Ordner (passende Dateiendung, kein veralteter
- * Browser-Cache); alle Verweise werden umgestellt, danach wird das alte Bild gelöscht. Andere
- * Dateien werden unter derselben URL überschrieben, weil sie meist aus Texten verlinkt sind,
- * deren Verweise die Mediathek nicht kennt.
+ * Ein Bild behält beim Ersetzen seinen Dateinamen. Bleibt die Endung gleich (etwa WebP durch WebP),
+ * wird es unter derselben URL überschrieben; Browser holen es nach Ablauf ihres kurzen Caches neu.
+ * Ändert sich die Endung, werden alle Verweise auf die neue URL umgestellt und danach wird das alte
+ * Bild gelöscht. Andere Dateien werden unter derselben URL überschrieben, weil sie meist aus Texten
+ * verlinkt sind, deren Verweise die Mediathek nicht kennt.
  */
 readonly class ReplaceMediaFileUseCase
 {
@@ -32,11 +32,9 @@ readonly class ReplaceMediaFileUseCase
             return new ReplaceMediaFileResponse(file: $this->storage->overwrite($current->url, $upload), updatedReferences: 0);
         }
 
-        $replacement = $this->storage->store($current->folderPath, $upload);
-        if (!$replacement->isImage()) {
-            $this->storage->delete($replacement->url);
-
-            throw new BusinessRuleViolationException('Ein Bild kann nur durch ein anderes Bild ersetzt werden.');
+        $replacement = $this->storage->replaceImage($current->url, $upload);
+        if ($replacement->url === $current->url) {
+            return new ReplaceMediaFileResponse(file: $replacement, updatedReferences: 0);
         }
         try {
             $updatedReferences = $this->usageSource->replaceReferences($current->url, $replacement->url);

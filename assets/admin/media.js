@@ -54,6 +54,12 @@ const usageList = (usages) => element('ul', {className: 'media-usage-list', chil
 })});
 
 /*
+ * Ersetzte Bilder behalten ihre Adresse und dürfen 15 Minuten im Browser liegen; die Änderungszeit
+ * in der Vorschau-URL zeigt in der Verwaltung trotzdem sofort das neue Bild.
+ */
+const previewSrc = (item) => item.modifiedAt ? `${item.url}?v=${Date.parse(item.modifiedAt)}` : item.url;
+
+/*
  * Checkbox „Bilder in WebP umwandeln“ (standardmäßig an); der Server wandelt nur Bilder um, andere
  * Dateien bleiben unberührt. Ausschalten muss bestätigt werden, damit Originale nicht versehentlich
  * mit mehreren Megabyte auf der Website landen. `onChange` erhält den neuen Zustand.
@@ -133,7 +139,9 @@ const replaceFile = async (item) => {
         const result = await request('/api/admin/v1/media-library/replace', {method: 'POST', body});
         toast(result.updatedReferences
             ? `Die Datei wurde ersetzt und in ${result.updatedReferences} Einträgen aktualisiert.`
-            : 'Die Datei wurde ersetzt.');
+            : item.isImage && result.file.url === item.url
+                ? 'Das Bild wurde ersetzt. Besucher sehen es spätestens nach 15 Minuten.'
+                : 'Die Datei wurde ersetzt.');
         await renderMediaLibrary();
     } catch (error) {
         toast(error.message, 'error');
@@ -395,7 +403,7 @@ const folderTree = (folders, items, editable) => {
 const mediaCard = (item, folders, editable) => {
     const inUse = item.usages.length > 0;
     const preview = item.isImage
-        ? element('img', {attributes: {src: item.url, alt: '', loading: 'lazy'}})
+        ? element('img', {attributes: {src: previewSrc(item), alt: '', loading: 'lazy'}})
         : element('span', {className: 'media-file-type', text: fileExtension(item.url).toUpperCase() || 'DATEI'});
     const details = [
         item.width && item.height ? `${item.width} × ${item.height} px` : null,
@@ -457,7 +465,7 @@ const mediaCard = (item, folders, editable) => {
             // Statt der großen Karte zieht ein kleiner runder Platzhalter mit, damit die Ordner sichtbar bleiben.
             const ghost = element('div', {className: 'media-drag-ghost', children: [
                 item.isImage
-                    ? element('img', {attributes: {src: item.url, alt: ''}})
+                    ? element('img', {attributes: {src: previewSrc(item), alt: ''}})
                     : element('span', {text: fileExtension(item.url).toUpperCase() || 'DATEI'}),
             ]});
             document.body.append(ghost);
@@ -553,4 +561,4 @@ const showMediaLibrary = async (segments = []) => {
 };
 
 // Einige Helfer nutzt auch `media-picker.js` (Bildauswahl im Seiteneditor mit Ordnerbaum).
-export {ACCEPTED_FILE_TYPES, ACCEPTED_IMAGE_TYPES, folderLabel, formatFileSize, pickFiles, showMediaLibrary, slugifyFolderName, webpToggle};
+export {ACCEPTED_FILE_TYPES, ACCEPTED_IMAGE_TYPES, folderLabel, formatFileSize, pickFiles, previewSrc, showMediaLibrary, slugifyFolderName, webpToggle};

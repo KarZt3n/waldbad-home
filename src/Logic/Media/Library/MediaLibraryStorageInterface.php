@@ -32,6 +32,13 @@ interface MediaLibraryStorageInterface
     /** Überschreibt die Datei unter derselben URL; der Dateityp muss gleich bleiben. */
     public function overwrite(string $url, MediaUpload $upload): MediaFile;
 
+    /**
+     * Ersetzt ein Bild durch ein hochgeladenes Bild und behält den Dateinamen. Bleibt die Endung gleich,
+     * wird unter derselben URL überschrieben; sonst entsteht daneben eine Datei mit neuer Endung, und
+     * das alte Bild bleibt bestehen, bis der Aufrufer es löscht. Lehnt Uploads ab, die kein Bild sind.
+     */
+    public function replaceImage(string $url, MediaUpload $upload): MediaFile;
+
     /** Verschiebt die Datei samt Metadaten; bei Namensgleichheit erhält sie im Zielordner einen freien Namen. */
     public function move(string $url, string $targetFolderPath): MediaFile;
 

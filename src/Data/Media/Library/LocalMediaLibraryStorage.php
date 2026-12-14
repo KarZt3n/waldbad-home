@@ -113,37 +113,14 @@ readonly class LocalMediaLibraryStorage implements MediaLibraryStorageInterface
     public function store(string $folderPath, MediaUpload $upload): MediaFile
     {
         $directory = $this->uploads->existingFolderPath($folderPath) ?? throw new BusinessRuleViolationException('Der Zielordner existiert nicht.');
-        [$mimeType, $extension] = $this->detectType($upload->temporaryPath);
-        $dimensions = $this->dimensions($upload->temporaryPath, $mimeType);
-        $optimized = $dimensions === null || !$upload->convertToWebp ? null : $this->imageOptimizer->convertToWebp($upload->temporaryPath, $mimeType);
-        if ($optimized !== null) {
-            $mimeType = OptimizedImageFile::MIME_TYPE;
-            $extension = OptimizedImageFile::EXTENSION;
-            $dimensions = [$optimized->width, $optimized->height];
-        }
+        [$mimeType, $extension, $dimensions, $optimized] = $this->prepare($upload);
 
         $target = $directory.DIRECTORY_SEPARATOR.$this->uploads->availableFilename($directory, $upload->originalName, $extension);
-        if ($optimized === null) {
-            $this->moveUpload($upload->temporaryPath, $target);
-        } else {
-            $optimized->moveTo($target);
-            @unlink($upload->temporaryPath);
-        }
+        $this->place($upload, $optimized, $target);
         if ($dimensions !== null) {
             $now = new \DateTimeImmutable();
             try {
-                $this->entityManager->persist(new StoredImageEntity(
-                    id: $this->identifierGenerator->generate(),
-                    url: $this->uploads->urlFromPath($target),
-                    originalName: $optimized?->originalNameFor($upload->originalName) ?? basename($upload->originalName),
-                    mimeType: $mimeType,
-                    size: filesize($target) ?: $upload->size,
-                    width: $dimensions[0],
-                    height: $dimensions[1],
-                    source: $this->normalizeSource($upload->source),
-                    createdAt: $now,
-                    updatedAt: $now,
-                ));
+                $this->persistImage($target, $upload, $optimized, $mimeType, $dimensions, $now);
                 $this->entityManager->flush();
             } catch (\Throwable $exception) {
                 @unlink($target);
@@ -153,6 +130,64 @@ readonly class LocalMediaLibraryStorage implements MediaLibraryStorageInterface
         }
 
         return $this->find($this->uploads->urlFromPath($target)) ?? throw new \RuntimeException('Die Datei konnte nicht gespeichert werden.');
+    }
+
+    public function replaceImage(string $url, MediaUpload $upload): MediaFile
+    {
+        $current = $this->uploads->filePathFromUrl($url) ?? throw new MediaFileNotFoundException($url);
+        [$mimeType, $extension, $dimensions, $optimized] = $this->prepare($upload);
+        if ($dimensions === null) {
+            throw new BusinessRuleViolationException('Ein Bild kann nur durch ein anderes Bild ersetzt werden.');
+        }
+
+        $directory = dirname($current);
+        $basename = pathinfo($current, PATHINFO_FILENAME);
+        $target = $directory.DIRECTORY_SEPARATOR.$basename.'.'.$extension;
+        $inPlace = $target === $current;
+        if (!$inPlace && file_exists($target)) {
+            $target = $directory.DIRECTORY_SEPARATOR.$this->uploads->availableFilename($directory, $basename, $extension);
+        }
+        // Beim Überschreiben bleibt eine Kopie, bis die Metadaten gespeichert sind; das Ersetzen selbst ist ein atomares rename.
+        $backup = $inPlace ? $current.'.'.bin2hex(random_bytes(6)).'.bak' : null;
+        if ($backup !== null && !copy($current, $backup)) {
+            throw new \RuntimeException('Das bisherige Bild konnte nicht gesichert werden.');
+        }
+
+        try {
+            $this->place($upload, $optimized, $target);
+            clearstatcache(true, $target);
+            $now = new \DateTimeImmutable();
+            $entity = $inPlace ? $this->entity($url) : null;
+            if ($entity === null) {
+                $this->persistImage($target, $upload, $optimized, $mimeType, $dimensions, $now);
+            } else {
+                $entity->updateFileMetadata(
+                    $optimized?->originalNameFor($upload->originalName) ?? basename($upload->originalName),
+                    $mimeType,
+                    filesize($target) ?: $upload->size,
+                    $dimensions[0],
+                    $dimensions[1],
+                    $now,
+                );
+                $entity->updateSource($this->normalizeSource($upload->source), $now);
+            }
+            $this->entityManager->flush();
+        } catch (\Throwable $exception) {
+            if ($backup !== null) {
+                @rename($backup, $current);
+            } else {
+                @unlink($target);
+            }
+
+            throw $exception;
+        }
+        if ($backup !== null) {
+            @unlink($backup);
+        }
+
+        $targetUrl = $this->uploads->urlFromPath($target);
+
+        return $this->find($targetUrl) ?? throw new MediaFileNotFoundException($targetUrl);
     }
 
     public function overwrite(string $url, MediaUpload $upload): MediaFile
@@ -166,7 +201,7 @@ readonly class LocalMediaLibraryStorage implements MediaLibraryStorageInterface
             ));
         }
         if (isset(self::IMAGE_EXTENSIONS[$mimeType])) {
-            throw new BusinessRuleViolationException('Bilder werden nicht überschrieben, sondern unter neuer URL ersetzt.');
+            throw new BusinessRuleViolationException('Bilder werden über replaceImage ersetzt.');
         }
         $this->moveUpload($upload->temporaryPath, $target);
         clearstatcache(true, $target);
@@ -306,6 +341,53 @@ readonly class LocalMediaLibraryStorage implements MediaLibraryStorageInterface
         }
 
         return [$dimensions[0], $dimensions[1]];
+    }
+
+    /**
+     * Erkennt den Typ und wandelt Bilder auf Wunsch in WebP um.
+     *
+     * @return array{string, string, array{int, int}|null, OptimizedImageFile|null} MIME-Typ, Endung, Bildmaße, umgewandelte Datei
+     */
+    private function prepare(MediaUpload $upload): array
+    {
+        [$mimeType, $extension] = $this->detectType($upload->temporaryPath);
+        $dimensions = $this->dimensions($upload->temporaryPath, $mimeType);
+        $optimized = $dimensions === null || !$upload->convertToWebp ? null : $this->imageOptimizer->convertToWebp($upload->temporaryPath, $mimeType);
+        if ($optimized === null) {
+            return [$mimeType, $extension, $dimensions, null];
+        }
+
+        return [OptimizedImageFile::MIME_TYPE, OptimizedImageFile::EXTENSION, [$optimized->width, $optimized->height], $optimized];
+    }
+
+    private function place(MediaUpload $upload, ?OptimizedImageFile $optimized, string $target): void
+    {
+        if ($optimized === null) {
+            $this->moveUpload($upload->temporaryPath, $target);
+
+            return;
+        }
+        $optimized->moveTo($target);
+        @unlink($upload->temporaryPath);
+    }
+
+    /**
+     * @param array{int, int} $dimensions
+     */
+    private function persistImage(string $target, MediaUpload $upload, ?OptimizedImageFile $optimized, string $mimeType, array $dimensions, \DateTimeImmutable $now): void
+    {
+        $this->entityManager->persist(new StoredImageEntity(
+            id: $this->identifierGenerator->generate(),
+            url: $this->uploads->urlFromPath($target),
+            originalName: $optimized?->originalNameFor($upload->originalName) ?? basename($upload->originalName),
+            mimeType: $mimeType,
+            size: filesize($target) ?: $upload->size,
+            width: $dimensions[0],
+            height: $dimensions[1],
+            source: $this->normalizeSource($upload->source),
+            createdAt: $now,
+            updatedAt: $now,
+        ));
     }
 
     private function moveUpload(string $temporaryPath, string $target): void
