@@ -12,6 +12,7 @@ use App\Tests\Support\FixedAccessCodeGenerator;
 use App\Tests\Support\FixedSecureTokenGenerator;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use PHPUnit\Framework\Attributes\RequiresFunction;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
@@ -158,6 +159,36 @@ final class MediaLibraryWorkflowTest extends WebTestCase
         $this->client->jsonRequest('DELETE', '/api/admin/v1/media-library', ['url' => $url], $headers);
         self::assertResponseIsSuccessful();
         self::assertSame(0, $this->responseData()['removedReferences']);
+    }
+
+    #[RequiresFunction('imagewebp')]
+    public function testLargeImagesAreStoredAsCompressedWebp(): void
+    {
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->loginAsAdmin()];
+        $image = imagecreatetruecolor(3000, 1500);
+        self::assertNotFalse($image);
+        // Verlauf mit Rauschen, damit sich das Bild wie ein Foto komprimieren lässt.
+        mt_srand(7);
+        for ($y = 0; $y < 1500; $y += 4) {
+            for ($x = 0; $x < 3000; $x += 4) {
+                $color = (intdiv(255 * $x, 3000) + mt_rand(0, 30)) % 256 << 16 | (intdiv(255 * $y, 1500) + mt_rand(0, 30)) % 256 << 8 | mt_rand(80, 120);
+                imagefilledrectangle($image, $x, $y, $x + 3, $y + 3, $color);
+            }
+        }
+        ob_start();
+        imagepng($image);
+        $png = (string) ob_get_clean();
+
+        $file = $this->upload('/api/admin/v1/media-library', 'Vorstand Gruppenbild.png', $headers, ['folder' => 'media'], $png);
+
+        self::assertSame('/uploads/media/vorstand-gruppenbild.webp', $file['url']);
+        self::assertSame('image/webp', $file['mimeType']);
+        self::assertSame(2400, $file['width']);
+        self::assertSame(1200, $file['height']);
+        self::assertLessThan(strlen($png), $file['size']);
+        $permissions = fileperms($this->publicPath('/uploads/media/vorstand-gruppenbild.webp'));
+        self::assertNotFalse($permissions);
+        self::assertSame(0o044, $permissions & 0o044, 'Der Webserver muss das Bild lesen können.');
     }
 
     public function testFoldersStructureDocumentsAndMovesUpdateReferences(): void

@@ -2,6 +2,7 @@
 
 namespace App\Tests\Integration\Data\Media\Image;
 
+use App\Data\Media\Image\GdImageOptimizer;
 use App\Data\Media\Image\LocalImageStorage;
 use App\Data\Media\Library\UploadDirectory;
 use App\Logic\Common\IdentifierGeneratorInterface;
@@ -50,6 +51,7 @@ final class LocalImageStorageDimensionsTest extends TestCase
             $this->createStub(EntityManagerInterface::class),
             new UploadDirectory($this->uploadsDirectory),
             $this->uploadsDirectory.'/media',
+            new GdImageOptimizer(),
         );
     }
 

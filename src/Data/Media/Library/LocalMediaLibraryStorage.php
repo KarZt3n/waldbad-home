@@ -3,6 +3,8 @@
 namespace App\Data\Media\Library;
 
 use App\Data\Media\Image\Entity\StoredImageEntity;
+use App\Data\Media\Image\GdImageOptimizer;
+use App\Data\Media\Image\OptimizedImageFile;
 use App\Logic\Common\Exception\BusinessRuleViolationException;
 use App\Logic\Common\IdentifierGeneratorInterface;
 use App\Logic\Media\Library\Exception\MediaFileNotFoundException;
@@ -42,6 +44,7 @@ readonly class LocalMediaLibraryStorage implements MediaLibraryStorageInterface
         private UploadDirectory $uploads,
         private IdentifierGeneratorInterface $identifierGenerator,
         private EntityManagerInterface $entityManager,
+        private GdImageOptimizer $imageOptimizer,
     ) {
     }
 
@@ -109,9 +112,20 @@ readonly class LocalMediaLibraryStorage implements MediaLibraryStorageInterface
         $directory = $this->uploads->existingFolderPath($folderPath) ?? throw new BusinessRuleViolationException('Der Zielordner existiert nicht.');
         [$mimeType, $extension] = $this->detectType($upload->temporaryPath);
         $dimensions = $this->dimensions($upload->temporaryPath, $mimeType);
+        $optimized = $dimensions === null ? null : $this->imageOptimizer->optimize($upload->temporaryPath, $mimeType);
+        if ($optimized !== null) {
+            $mimeType = OptimizedImageFile::MIME_TYPE;
+            $extension = OptimizedImageFile::EXTENSION;
+            $dimensions = [$optimized->width, $optimized->height];
+        }
 
         $target = $directory.DIRECTORY_SEPARATOR.$this->uploads->availableFilename($directory, $upload->originalName, $extension);
-        $this->moveUpload($upload->temporaryPath, $target);
+        if ($optimized === null) {
+            $this->moveUpload($upload->temporaryPath, $target);
+        } else {
+            $optimized->moveTo($target);
+            @unlink($upload->temporaryPath);
+        }
         if ($dimensions !== null) {
             $now = new \DateTimeImmutable();
             try {
@@ -120,7 +134,7 @@ readonly class LocalMediaLibraryStorage implements MediaLibraryStorageInterface
                     url: $this->uploads->urlFromPath($target),
                     originalName: basename($upload->originalName),
                     mimeType: $mimeType,
-                    size: $upload->size,
+                    size: filesize($target) ?: $upload->size,
                     width: $dimensions[0],
                     height: $dimensions[1],
                     source: $this->normalizeSource($upload->source),
