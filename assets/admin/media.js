@@ -10,10 +10,10 @@ import {canEditModule} from './session.js';
 import {adminPath, setAdminPath, workspace} from './shell.js';
 
 const ACCEPTED_FILE_TYPES = [
-    'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf', 'audio/mpeg', 'video/mp4',
+    'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp', 'image/avif', 'application/pdf', 'audio/mpeg', 'video/mp4',
     '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.odt', '.ods',
 ].join(',');
-const ACCEPTED_IMAGE_TYPES = 'image/jpeg,image/png,image/webp,image/gif';
+const ACCEPTED_IMAGE_TYPES = 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif';
 const USAGE_AREAS = {
     page: {label: 'Seite', path: ['seiten']},
     event_schedule: {label: 'Veranstaltung', path: ['veranstaltungen', 'termine']},
@@ -24,6 +24,7 @@ let currentFolder = '';
 let includeSubfolders = false;
 let searchTerm = '';
 let usageFilter = 'all';
+let convertToWebp = true;
 
 const folderLabel = (path) => `/uploads${path ? `/${path}` : ''}`;
 const fileExtension = (url) => url.includes('.') ? url.slice(url.lastIndexOf('.') + 1).toLowerCase() : '';
@@ -52,6 +53,36 @@ const usageList = (usages) => element('ul', {className: 'media-usage-list', chil
     ]});
 })});
 
+/*
+ * Checkbox „Bilder in WebP umwandeln“ (standardmäßig an); der Server wandelt nur Bilder um, andere
+ * Dateien bleiben unberührt. Ausschalten muss bestätigt werden, damit Originale nicht versehentlich
+ * mit mehreren Megabyte auf der Website landen. `onChange` erhält den neuen Zustand.
+ */
+const webpToggle = (checked, onChange) => {
+    const input = element('input', {attributes: {type: 'checkbox'}});
+    input.checked = checked;
+    input.addEventListener('change', async () => {
+        if (!input.checked) {
+            input.checked = true;
+            const confirmed = await confirmAction(
+                'WebP-Umwandlung ausschalten?',
+                'Ohne Umwandlung werden Bilder unverändert gespeichert. Fotos von Handy oder Kamera sind dann oft mehrere Megabyte groß und laden auf der Website deutlich langsamer, besonders auf dem Handy. Als WebP sind sie meist um ein Vielfaches kleiner, ohne sichtbaren Qualitätsverlust, und werden auf eine passende Größe verkleinert.',
+                'Trotzdem ausschalten',
+                [element('p', {text: 'Schalten Sie die Umwandlung nur aus, wenn das Bild genau im Originalformat gebraucht wird, z. B. als Datei zum Herunterladen.'})],
+            );
+            if (!confirmed) return;
+            input.checked = false;
+        }
+        onChange(input.checked);
+    });
+
+    return element('label', {
+        className: 'check-field',
+        attributes: {title: 'Bilder werden beim Hochladen und Ersetzen als WebP gespeichert und auf höchstens 2400 Pixel verkleinert.'},
+        children: [input, element('span', {text: 'Bilder in WebP umwandeln'})],
+    });
+};
+
 const pickFiles = (accept, multiple = false) => new Promise((resolve) => {
     const input = element('input', {attributes: {type: 'file', accept, ...(multiple ? {multiple: 'multiple'} : {})}});
     input.addEventListener('change', () => resolve([...(input.files || [])]));
@@ -73,6 +104,7 @@ const uploadFiles = async (button) => {
     for (const file of files) {
         const body = new FormData();
         body.append('folder', currentFolder);
+        body.append('convertToWebp', convertToWebp ? '1' : '0');
         body.append('file', file);
         try {
             await request('/api/admin/v1/media-library', {method: 'POST', body});
@@ -95,6 +127,7 @@ const replaceFile = async (item) => {
         && !(await confirmAction(`„${item.originalName}“ ersetzen?`, description, 'Ersetzen', item.usages.length ? [usageList(item.usages)] : []))) return;
     const body = new FormData();
     body.append('url', item.url);
+    body.append('convertToWebp', convertToWebp ? '1' : '0');
     body.append('file', file);
     try {
         const result = await request('/api/admin/v1/media-library/replace', {method: 'POST', body});
@@ -460,7 +493,7 @@ const renderMediaLibrary = async () => {
     if (editable) {
         const upload = element('button', {className: 'button', text: '＋ Dateien hochladen', attributes: {type: 'button'}});
         upload.addEventListener('click', () => uploadFiles(upload));
-        heading.append(upload);
+        heading.append(webpToggle(convertToWebp, (checked) => { convertToWebp = checked; }), upload);
     }
 
     const grid = element('div', {className: 'media-grid media-library-grid'});
@@ -520,4 +553,4 @@ const showMediaLibrary = async (segments = []) => {
 };
 
 // Einige Helfer nutzt auch `media-picker.js` (Bildauswahl im Seiteneditor mit Ordnerbaum).
-export {ACCEPTED_FILE_TYPES, ACCEPTED_IMAGE_TYPES, folderLabel, formatFileSize, pickFiles, showMediaLibrary, slugifyFolderName};
+export {ACCEPTED_FILE_TYPES, ACCEPTED_IMAGE_TYPES, folderLabel, formatFileSize, pickFiles, showMediaLibrary, slugifyFolderName, webpToggle};

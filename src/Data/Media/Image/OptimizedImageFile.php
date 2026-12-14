@@ -15,6 +15,12 @@ final readonly class OptimizedImageFile
     ) {
     }
 
+    /** Der angezeigte Originalname bekommt die Endung der umgewandelten Datei, z. B. `foto.jpg` → `foto.webp`. */
+    public function originalNameFor(string $uploadedName): string
+    {
+        return pathinfo(basename($uploadedName), PATHINFO_FILENAME).'.'.self::EXTENSION;
+    }
+
     public function moveTo(string $target): void
     {
         if (!rename($this->path, $target)) {

@@ -36,7 +36,18 @@ final class ImageUploadRequestMapper
             originalName: $file->getClientOriginalName(),
             size: $size,
             source: $this->source($request->request->get('source')),
+            convertToWebp: $this->convertToWebp($request->request->get('convertToWebp')),
         );
+    }
+
+    /** Ohne Angabe wird umgewandelt; so bleibt die Voreinstellung auch für ältere Formulare bestehen. */
+    public function convertToWebp(mixed $value): bool
+    {
+        return match ($value) {
+            null, '1', 'true', 'on' => true,
+            '0', 'false', 'off' => false,
+            default => throw new BadRequestHttpException('Die Angabe zur WebP-Umwandlung ist ungültig.'),
+        };
     }
 
     public function source(mixed $source): ?string
@@ -54,5 +65,4 @@ final class ImageUploadRequestMapper
 
         return $source === '' ? null : $source;
     }
-
 }

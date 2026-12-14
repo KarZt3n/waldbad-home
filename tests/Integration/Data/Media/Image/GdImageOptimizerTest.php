@@ -29,7 +29,7 @@ final class GdImageOptimizerTest extends TestCase
         $path = $this->directory.'/portrait.webp';
         imagewebp($this->photo(767, 1063), $path, IMG_WEBP_LOSSLESS);
 
-        $optimized = (new GdImageOptimizer())->optimize($path, 'image/webp');
+        $optimized = (new GdImageOptimizer())->convertToWebp($path, 'image/webp');
 
         self::assertNotNull($optimized);
         self::assertSame([767, 1063], [$optimized->width, $optimized->height]);
@@ -43,7 +43,7 @@ final class GdImageOptimizerTest extends TestCase
         $path = $this->directory.'/panorama.jpg';
         imagejpeg($this->photo(3600, 1200), $path, 95);
 
-        $optimized = (new GdImageOptimizer())->optimize($path, 'image/jpeg');
+        $optimized = (new GdImageOptimizer())->convertToWebp($path, 'image/jpeg');
 
         self::assertNotNull($optimized);
         self::assertSame([2400, 800], [$optimized->width, $optimized->height]);
@@ -61,7 +61,7 @@ final class GdImageOptimizerTest extends TestCase
         $path = $this->directory.'/logo.png';
         imagepng($image, $path);
 
-        $optimized = (new GdImageOptimizer())->optimize($path, 'image/png');
+        $optimized = (new GdImageOptimizer())->convertToWebp($path, 'image/png');
 
         self::assertNotNull($optimized);
         $converted = imagecreatefromwebp($optimized->path);
@@ -79,7 +79,7 @@ final class GdImageOptimizerTest extends TestCase
         $segment = "ICC_PROFILE\0\x01\x01".$profile;
         file_put_contents($path, "\xFF\xD8\xFF\xE2".pack('n', strlen($segment) + 2).$segment.substr($jpeg, 2));
 
-        $optimized = (new GdImageOptimizer())->optimize($path, 'image/jpeg');
+        $optimized = (new GdImageOptimizer())->convertToWebp($path, 'image/jpeg');
 
         self::assertNotNull($optimized);
         self::assertSame($profile, (new IccProfileTransfer())->extract($optimized->path, 'image/webp'));
@@ -103,7 +103,7 @@ final class GdImageOptimizerTest extends TestCase
         $chunk = pack('N', strlen($iccp) - 4).$iccp.pack('N', crc32($iccp));
         file_put_contents($path, substr($png, 0, 33).$chunk.substr($png, 33));
 
-        $optimized = (new GdImageOptimizer())->optimize($path, 'image/png');
+        $optimized = (new GdImageOptimizer())->convertToWebp($path, 'image/png');
 
         self::assertNotNull($optimized);
         self::assertSame($profile, (new IccProfileTransfer())->extract($optimized->path, 'image/webp'));
@@ -118,18 +118,70 @@ final class GdImageOptimizerTest extends TestCase
         $path = $this->directory.'/klein.webp';
         imagewebp($this->photo(600, 400), $path, 40);
 
-        self::assertNull((new GdImageOptimizer())->optimize($path, 'image/webp'));
+        self::assertNull((new GdImageOptimizer())->convertToWebp($path, 'image/webp'));
     }
 
-    public function testLeavesGifAndBrokenImagesUntouched(): void
+    public function testConvertsSmallJpegAndCommonFormats(): void
     {
-        $gif = $this->directory.'/animation.gif';
-        imagegif($this->photo(800, 600), $gif);
+        $optimizer = new GdImageOptimizer();
+        $image = $this->photo(200, 100);
+        $files = ['klein.jpg' => 'image/jpeg', 'standbild.gif' => 'image/gif', 'scan.bmp' => 'image/bmp', 'modern.avif' => 'image/avif'];
+        imagejpeg($image, $this->directory.'/klein.jpg', 70);
+        imagegif($image, $this->directory.'/standbild.gif');
+        imagebmp($image, $this->directory.'/scan.bmp');
+        if (function_exists('imageavif')) {
+            imageavif($image, $this->directory.'/modern.avif');
+        } else {
+            unset($files['modern.avif']);
+        }
+
+        foreach ($files as $filename => $mimeType) {
+            $optimized = $optimizer->convertToWebp($this->directory.'/'.$filename, $mimeType);
+
+            self::assertNotNull($optimized, $filename);
+            self::assertSame('image/webp', (new \finfo(FILEINFO_MIME_TYPE))->file($optimized->path), $filename);
+            self::assertSame([200, 100], [$optimized->width, $optimized->height], $filename);
+            unlink($optimized->path);
+        }
+    }
+
+    public function testStoresSimpleGraphicsLosslessAndPhotosLossy(): void
+    {
+        $graphic = imagecreatetruecolor(400, 200);
+        self::assertNotFalse($graphic);
+        imagefilledrectangle($graphic, 0, 0, 399, 199, 0xFFFFFF);
+        imagefilledrectangle($graphic, 20, 20, 200, 120, 0x2E7D32);
+        imagepng($graphic, $this->directory.'/logo.png');
+        imagepng($this->photo(400, 200), $this->directory.'/foto.png');
+
+        $logo = (new GdImageOptimizer())->convertToWebp($this->directory.'/logo.png', 'image/png');
+        $photo = (new GdImageOptimizer())->convertToWebp($this->directory.'/foto.png', 'image/png');
+
+        self::assertNotNull($logo);
+        self::assertNotNull($photo);
+        self::assertStringContainsString('VP8L', (string) file_get_contents($logo->path, length: 40));
+        self::assertStringContainsString('VP8 ', (string) file_get_contents($photo->path, length: 40));
+        unlink($logo->path);
+        unlink($photo->path);
+    }
+
+    public function testLeavesAnimatedGifAndBrokenImagesUntouched(): void
+    {
+        $frame = $this->directory.'/frame.gif';
+        imagegif($this->photo(40, 30), $frame);
+        $single = (string) file_get_contents($frame);
+        // Zwei Bildblöcke mit Steuerdaten genügen, damit die Datei als Animation gilt.
+        $control = "\x21\xF9\x04\x00\x0A\x00\x00\x00";
+        $imageStart = (int) strpos($single, "\x2C");
+        $frameData = substr($single, $imageStart, -1);
+        $animation = $this->directory.'/animation.gif';
+        file_put_contents($animation, substr($single, 0, $imageStart).$control.$frameData.$control.$frameData.';');
         $broken = $this->directory.'/kaputt.jpg';
         file_put_contents($broken, "\xFF\xD8\xFF\xE0kein Bild");
 
-        self::assertNull((new GdImageOptimizer())->optimize($gif, 'image/gif'));
-        self::assertNull((new GdImageOptimizer())->optimize($broken, 'image/jpeg'));
+        self::assertNull((new GdImageOptimizer())->convertToWebp($animation, 'image/gif'));
+        self::assertNull((new GdImageOptimizer())->convertToWebp($broken, 'image/jpeg'));
+        self::assertNull((new GdImageOptimizer())->convertToWebp($frame, 'application/pdf'));
     }
 
     /** Minimales ICC-Profil: 128 Byte Kopf und ein Weißpunkt-Tag. */

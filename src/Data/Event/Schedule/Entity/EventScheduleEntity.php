@@ -97,25 +97,28 @@ class EventScheduleEntity
     /** @return list<EventScheduleActivityEntity> */
     public function getActivities(): array { return array_values($this->activities->toArray()); }
 
-    /** @param list<EventScheduleActivityEntity> $activities */
+    /**
+     * Gleicht ab wie {@see replaceImages()}, damit weiterverwendete Einträge mit derselben Kennung
+     * nicht im selben Flush gelöscht und neu eingefügt werden.
+     *
+     * @param list<EventScheduleActivityEntity> $activities
+     */
     public function replaceActivities(array $activities): void
     {
-        $this->activities->clear();
-        foreach ($activities as $activity) {
-            $this->activities->add($activity);
-        }
+        self::synchronize($this->activities, $activities);
     }
 
     /** @return list<EventScheduleCallToActionEntity> */
     public function getCallToActions(): array { return array_values($this->callToActions->toArray()); }
 
-    /** @param list<EventScheduleCallToActionEntity> $callToActions */
+    /**
+     * Gleicht ab wie {@see replaceImages()}.
+     *
+     * @param list<EventScheduleCallToActionEntity> $callToActions
+     */
     public function replaceCallToActions(array $callToActions): void
     {
-        $this->callToActions->clear();
-        foreach ($callToActions as $callToAction) {
-            $this->callToActions->add($callToAction);
-        }
+        self::synchronize($this->callToActions, $callToActions);
     }
 
     /** @return list<EventScheduleImageEntity> */
@@ -135,14 +138,25 @@ class EventScheduleEntity
      */
     public function replaceImages(array $images): void
     {
-        foreach ($this->images->toArray() as $current) {
-            if (!in_array($current, $images, true)) {
-                $this->images->removeElement($current);
+        self::synchronize($this->images, $images);
+    }
+
+    /**
+     * @template T of object
+     *
+     * @param Collection<int, T> $collection
+     * @param list<T>            $entries
+     */
+    private static function synchronize(Collection $collection, array $entries): void
+    {
+        foreach ($collection->toArray() as $current) {
+            if (!in_array($current, $entries, true)) {
+                $collection->removeElement($current);
             }
         }
-        foreach ($images as $image) {
-            if (!$this->images->contains($image)) {
-                $this->images->add($image);
+        foreach ($entries as $entry) {
+            if (!$collection->contains($entry)) {
+                $collection->add($entry);
             }
         }
     }

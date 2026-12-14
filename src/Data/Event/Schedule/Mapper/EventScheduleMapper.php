@@ -130,10 +130,30 @@ readonly class EventScheduleMapper
     /** @return list<EventScheduleActivityEntity> */
     private function activityEntities(EventSchedule $schedule, EventScheduleEntity $entity): array
     {
-        return array_map(
-            static fn (EventScheduleActivity $activity): EventScheduleActivityEntity => new EventScheduleActivityEntity(
-                id: $activity->id,
-                schedule: $entity,
+        $existing = [];
+        foreach ($entity->getActivities() as $activity) {
+            $existing[$activity->getId()] = $activity;
+        }
+
+        $activities = [];
+        foreach ($schedule->activities as $activity) {
+            $current = $existing[$activity->id] ?? null;
+            if ($current === null) {
+                $activities[] = new EventScheduleActivityEntity(
+                    id: $activity->id,
+                    schedule: $entity,
+                    position: $activity->position,
+                    activityId: $activity->activityId,
+                    requiredHelpers: $activity->requiredHelpers,
+                    time: $activity->time,
+                    meetTime: $activity->meetTime,
+                    meetPlace: $activity->meetPlace,
+                    remark: $activity->remark,
+                    selectable: $activity->selectable,
+                );
+                continue;
+            }
+            $current->update(
                 position: $activity->position,
                 activityId: $activity->activityId,
                 requiredHelpers: $activity->requiredHelpers,
@@ -142,25 +162,40 @@ readonly class EventScheduleMapper
                 meetPlace: $activity->meetPlace,
                 remark: $activity->remark,
                 selectable: $activity->selectable,
-            ),
-            $schedule->activities,
-        );
+            );
+            $activities[] = $current;
+        }
+
+        return $activities;
     }
 
     /** @return list<EventScheduleCallToActionEntity> */
     private function callToActionEntities(EventSchedule $schedule, EventScheduleEntity $entity): array
     {
-        return array_map(
-            static fn (EventScheduleCallToAction $action): EventScheduleCallToActionEntity => new EventScheduleCallToActionEntity(
-                id: $action->id,
-                schedule: $entity,
-                position: $action->position,
-                label: $action->label,
-                url: $action->url,
-                pageId: $action->pageId,
-            ),
-            $schedule->callToActions,
-        );
+        $existing = [];
+        foreach ($entity->getCallToActions() as $action) {
+            $existing[$action->getId()] = $action;
+        }
+
+        $actions = [];
+        foreach ($schedule->callToActions as $action) {
+            $current = $existing[$action->id] ?? null;
+            if ($current === null) {
+                $actions[] = new EventScheduleCallToActionEntity(
+                    id: $action->id,
+                    schedule: $entity,
+                    position: $action->position,
+                    label: $action->label,
+                    url: $action->url,
+                    pageId: $action->pageId,
+                );
+                continue;
+            }
+            $current->update(position: $action->position, label: $action->label, url: $action->url, pageId: $action->pageId);
+            $actions[] = $current;
+        }
+
+        return $actions;
     }
 
     /** @return list<EventScheduleImageEntity> */

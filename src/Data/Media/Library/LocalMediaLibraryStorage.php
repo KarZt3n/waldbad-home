@@ -25,6 +25,9 @@ readonly class LocalMediaLibraryStorage implements MediaLibraryStorageInterface
         'image/png' => 'png',
         'image/webp' => 'webp',
         'image/gif' => 'gif',
+        'image/bmp' => 'bmp',
+        'image/x-ms-bmp' => 'bmp',
+        'image/avif' => 'avif',
     ];
     private const array DOCUMENT_EXTENSIONS = [
         'application/pdf' => 'pdf',
@@ -112,7 +115,7 @@ readonly class LocalMediaLibraryStorage implements MediaLibraryStorageInterface
         $directory = $this->uploads->existingFolderPath($folderPath) ?? throw new BusinessRuleViolationException('Der Zielordner existiert nicht.');
         [$mimeType, $extension] = $this->detectType($upload->temporaryPath);
         $dimensions = $this->dimensions($upload->temporaryPath, $mimeType);
-        $optimized = $dimensions === null ? null : $this->imageOptimizer->optimize($upload->temporaryPath, $mimeType);
+        $optimized = $dimensions === null || !$upload->convertToWebp ? null : $this->imageOptimizer->convertToWebp($upload->temporaryPath, $mimeType);
         if ($optimized !== null) {
             $mimeType = OptimizedImageFile::MIME_TYPE;
             $extension = OptimizedImageFile::EXTENSION;
@@ -132,7 +135,7 @@ readonly class LocalMediaLibraryStorage implements MediaLibraryStorageInterface
                 $this->entityManager->persist(new StoredImageEntity(
                     id: $this->identifierGenerator->generate(),
                     url: $this->uploads->urlFromPath($target),
-                    originalName: basename($upload->originalName),
+                    originalName: $optimized?->originalNameFor($upload->originalName) ?? basename($upload->originalName),
                     mimeType: $mimeType,
                     size: filesize($target) ?: $upload->size,
                     width: $dimensions[0],
@@ -283,7 +286,7 @@ readonly class LocalMediaLibraryStorage implements MediaLibraryStorageInterface
         $mimeType = (new \finfo(FILEINFO_MIME_TYPE))->file($path);
         $extension = is_string($mimeType) ? (self::IMAGE_EXTENSIONS[$mimeType] ?? self::DOCUMENT_EXTENSIONS[$mimeType] ?? null) : null;
         if (!is_string($mimeType) || $extension === null) {
-            throw new BusinessRuleViolationException('Erlaubt sind Bilder (JPEG, PNG, WebP, GIF), PDF, MP3, MP4 sowie Word-, Excel-, PowerPoint- und OpenDocument-Dateien.');
+            throw new BusinessRuleViolationException('Erlaubt sind Bilder (JPEG, PNG, WebP, GIF, BMP, AVIF), PDF, MP3, MP4 sowie Word-, Excel-, PowerPoint- und OpenDocument-Dateien.');
         }
 
         return [$mimeType, $extension];

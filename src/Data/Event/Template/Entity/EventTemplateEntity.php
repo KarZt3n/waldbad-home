@@ -81,24 +81,47 @@ class EventTemplateEntity
     /** @return list<EventTemplateActivityEntity> */
     public function getActivities(): array { return array_values($this->activities->toArray()); }
 
-    /** @param list<EventTemplateActivityEntity> $activities */
+    /**
+     * Gleicht ab, statt neu anzulegen: Weiterverwendete Einträge behalten ihre Kennung, ohne dass
+     * Doctrine sie im selben Flush zugleich löscht und wieder einfügt.
+     *
+     * @param list<EventTemplateActivityEntity> $activities
+     */
     public function replaceActivities(array $activities): void
     {
-        $this->activities->clear();
-        foreach ($activities as $activity) {
-            $this->activities->add($activity);
-        }
+        self::synchronize($this->activities, $activities);
     }
 
     /** @return list<EventTemplateCallToActionEntity> */
     public function getCallToActions(): array { return array_values($this->callToActions->toArray()); }
 
-    /** @param list<EventTemplateCallToActionEntity> $callToActions */
+    /**
+     * Gleicht ab wie {@see replaceActivities()}.
+     *
+     * @param list<EventTemplateCallToActionEntity> $callToActions
+     */
     public function replaceCallToActions(array $callToActions): void
     {
-        $this->callToActions->clear();
-        foreach ($callToActions as $callToAction) {
-            $this->callToActions->add($callToAction);
+        self::synchronize($this->callToActions, $callToActions);
+    }
+
+    /**
+     * @template T of object
+     *
+     * @param Collection<int, T> $collection
+     * @param list<T>            $entries
+     */
+    private static function synchronize(Collection $collection, array $entries): void
+    {
+        foreach ($collection->toArray() as $current) {
+            if (!in_array($current, $entries, true)) {
+                $collection->removeElement($current);
+            }
+        }
+        foreach ($entries as $entry) {
+            if (!$collection->contains($entry)) {
+                $collection->add($entry);
+            }
         }
     }
 

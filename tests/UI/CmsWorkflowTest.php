@@ -1047,7 +1047,7 @@ final class CmsWorkflowTest extends WebTestCase
         $this->client->request(
             method: 'POST',
             uri: '/api/admin/v1/media/images',
-            parameters: ['source' => 'Foto: Waldbad-Team'],
+            parameters: ['source' => 'Foto: Waldbad-Team', 'convertToWebp' => '0'],
             files: ['image' => new UploadedFile($temporaryImage, 'waldbad.png', 'image/png', null, true)],
             server: ['HTTP_X_CSRF_TOKEN' => $login['csrfToken']],
         );
@@ -1086,6 +1086,7 @@ final class CmsWorkflowTest extends WebTestCase
         $this->client->request(
             method: 'POST',
             uri: '/api/admin/v1/media/images',
+            parameters: ['convertToWebp' => '0'],
             files: ['image' => new UploadedFile($secondTemporaryImage, 'waldbad.png', 'image/png', null, true)],
             server: ['HTTP_X_CSRF_TOKEN' => $login['csrfToken']],
         );

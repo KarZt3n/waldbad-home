@@ -45,4 +45,24 @@ class EventScheduleActivityEntity
     public function getMeetPlace(): ?string { return $this->meetPlace; }
     public function getRemark(): ?string { return $this->remark; }
     public function isSelectable(): bool { return $this->selectable; }
+
+    public function update(
+        int $position,
+        string $activityId,
+        ?int $requiredHelpers,
+        ?string $time,
+        ?string $meetTime,
+        ?string $meetPlace,
+        ?string $remark,
+        bool $selectable,
+    ): void {
+        $this->position = $position;
+        $this->activityId = $activityId;
+        $this->requiredHelpers = $requiredHelpers;
+        $this->time = $time;
+        $this->meetTime = $meetTime;
+        $this->meetPlace = $meetPlace;
+        $this->remark = $remark;
+        $this->selectable = $selectable;
+    }
 }

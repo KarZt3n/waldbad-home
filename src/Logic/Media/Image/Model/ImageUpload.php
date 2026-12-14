@@ -13,6 +13,7 @@ readonly class ImageUpload
         public string $originalName,
         public int $size,
         public ?string $source = null,
+        public bool $convertToWebp = true,
     ) {
         if ($this->temporaryPath === '' || $this->originalName === '') {
             throw new BusinessRuleViolationException('Die Bilddatei ist ungültig.');

@@ -5,7 +5,7 @@
 
 # Ersetzte Dateien behalten ihre URL, daher nur begrenzt cachen; danach prüft der Browser per ETag/Last-Modified.
 <IfModule mod_headers.c>
-    <FilesMatch "\.(?:jpe?g|png|gif|webp|avif|svg)$">
+    <FilesMatch "\.(?:jpe?g|png|gif|webp|avif|bmp|svg)$">
         Header set Cache-Control "public, max-age=604800"
     </FilesMatch>
     <FilesMatch "\.(?:pdf|docx?|xlsx?|pptx?|odt|ods|txt|csv|zip)$">

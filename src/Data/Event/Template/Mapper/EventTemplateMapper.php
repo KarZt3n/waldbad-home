@@ -108,10 +108,30 @@ readonly class EventTemplateMapper
     /** @return list<EventTemplateActivityEntity> */
     private function activityEntities(EventTemplate $template, EventTemplateEntity $entity): array
     {
-        return array_map(
-            static fn (EventTemplateActivity $activity): EventTemplateActivityEntity => new EventTemplateActivityEntity(
-                id: $activity->id,
-                template: $entity,
+        $existing = [];
+        foreach ($entity->getActivities() as $activity) {
+            $existing[$activity->getId()] = $activity;
+        }
+
+        $activities = [];
+        foreach ($template->activities as $activity) {
+            $current = $existing[$activity->id] ?? null;
+            if ($current === null) {
+                $activities[] = new EventTemplateActivityEntity(
+                    id: $activity->id,
+                    template: $entity,
+                    position: $activity->position,
+                    activityId: $activity->activityId,
+                    requiredHelpers: $activity->requiredHelpers,
+                    time: $activity->time,
+                    meetTime: $activity->meetTime,
+                    meetPlace: $activity->meetPlace,
+                    remark: $activity->remark,
+                    selectable: $activity->selectable,
+                );
+                continue;
+            }
+            $current->update(
                 position: $activity->position,
                 activityId: $activity->activityId,
                 requiredHelpers: $activity->requiredHelpers,
@@ -120,24 +140,39 @@ readonly class EventTemplateMapper
                 meetPlace: $activity->meetPlace,
                 remark: $activity->remark,
                 selectable: $activity->selectable,
-            ),
-            $template->activities,
-        );
+            );
+            $activities[] = $current;
+        }
+
+        return $activities;
     }
 
     /** @return list<EventTemplateCallToActionEntity> */
     private function callToActionEntities(EventTemplate $template, EventTemplateEntity $entity): array
     {
-        return array_map(
-            static fn (EventTemplateCallToAction $action): EventTemplateCallToActionEntity => new EventTemplateCallToActionEntity(
-                id: $action->id,
-                template: $entity,
-                position: $action->position,
-                label: $action->label,
-                url: $action->url,
-                pageId: $action->pageId,
-            ),
-            $template->callToActions,
-        );
+        $existing = [];
+        foreach ($entity->getCallToActions() as $action) {
+            $existing[$action->getId()] = $action;
+        }
+
+        $actions = [];
+        foreach ($template->callToActions as $action) {
+            $current = $existing[$action->id] ?? null;
+            if ($current === null) {
+                $actions[] = new EventTemplateCallToActionEntity(
+                    id: $action->id,
+                    template: $entity,
+                    position: $action->position,
+                    label: $action->label,
+                    url: $action->url,
+                    pageId: $action->pageId,
+                );
+                continue;
+            }
+            $current->update(position: $action->position, label: $action->label, url: $action->url, pageId: $action->pageId);
+            $actions[] = $current;
+        }
+
+        return $actions;
     }
 }

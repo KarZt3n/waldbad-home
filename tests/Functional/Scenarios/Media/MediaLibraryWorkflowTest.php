@@ -191,6 +191,35 @@ final class MediaLibraryWorkflowTest extends WebTestCase
         self::assertSame(0o044, $permissions & 0o044, 'Der Webserver muss das Bild lesen können.');
     }
 
+    #[RequiresFunction('imagewebp')]
+    #[RequiresFunction('imagebmp')]
+    public function testImagesAreConvertedToWebpUnlessSwitchedOff(): void
+    {
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->loginAsAdmin()];
+        $image = imagecreatetruecolor(120, 80);
+        self::assertNotFalse($image);
+        imagefilledrectangle($image, 10, 10, 60, 40, 0x2E7D32);
+        ob_start();
+        imagebmp($image);
+        $bmp = (string) ob_get_clean();
+
+        $converted = $this->upload('/api/admin/v1/media-library', 'Logo Alt.bmp', $headers, ['folder' => 'media'], $bmp);
+        self::assertSame('/uploads/media/logo-alt.webp', $converted['url']);
+        self::assertSame('Logo Alt.webp', $converted['originalName']);
+        self::assertSame('image/webp', $converted['mimeType']);
+        self::assertSame(120, $converted['width']);
+
+        $kept = $this->upload('/api/admin/v1/media-library', 'Punkt.png', $headers, ['folder' => 'media', 'convertToWebp' => '0']);
+        self::assertSame('/uploads/media/punkt.png', $kept['url']);
+        self::assertSame('Punkt.png', $kept['originalName']);
+        self::assertSame('image/png', $kept['mimeType']);
+
+        $smallPng = $this->upload('/api/admin/v1/media-library', 'Punkt.png', $headers, ['folder' => 'media']);
+        self::assertSame('/uploads/media/punkt.webp', $smallPng['url']);
+
+        $this->upload('/api/admin/v1/media-library', 'Punkt.png', $headers, ['folder' => 'media', 'convertToWebp' => 'vielleicht'], null, 400);
+    }
+
     /**
      * Ältere Dateien tragen teils die Endung `.jpeg`, neue Uploads erhalten `.jpg` bzw. `.webp`.
      */
@@ -255,7 +284,7 @@ final class MediaLibraryWorkflowTest extends WebTestCase
         self::assertSame('application/pdf', $pdf['mimeType']);
         self::assertFalse($pdf['isImage']);
         self::assertNull($pdf['width']);
-        $image = $this->upload('/api/admin/v1/media-library', 'teich.png', $headers, ['folder' => self::TEST_FOLDER]);
+        $image = $this->upload('/api/admin/v1/media-library', 'teich.png', $headers, ['folder' => self::TEST_FOLDER, 'convertToWebp' => '0']);
         $imageUrl = $image['url'];
         self::assertIsString($imageUrl);
 
@@ -316,7 +345,7 @@ final class MediaLibraryWorkflowTest extends WebTestCase
         $this->client->jsonRequest('POST', '/api/admin/v1/media-library/rename', ['url' => $renamedUrl, 'filename' => 'grosser-teich'], $headers);
         self::assertResponseIsSuccessful();
         self::assertSame(0, $this->responseData()['updatedReferences']);
-        $other = $this->upload('/api/admin/v1/media-library', 'zweiter.png', $headers, ['folder' => self::TEST_FOLDER.'/dokumente']);
+        $other = $this->upload('/api/admin/v1/media-library', 'zweiter.png', $headers, ['folder' => self::TEST_FOLDER.'/dokumente', 'convertToWebp' => '0']);
         $this->client->jsonRequest('POST', '/api/admin/v1/media-library/rename', ['url' => $other['url'], 'filename' => 'Großer Teich'], $headers);
         self::assertResponseStatusCodeSame(422);
         $this->client->jsonRequest('POST', '/api/admin/v1/media-library/rename', ['url' => $other['url'], 'filename' => '  '], $headers);

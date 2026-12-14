@@ -13,6 +13,7 @@ readonly class MediaUpload
         public string $originalName,
         public int $size,
         public ?string $source = null,
+        public bool $convertToWebp = true,
     ) {
         if ($this->temporaryPath === '' || $this->originalName === '') {
             throw new BusinessRuleViolationException('Die Datei ist ungültig.');
@@ -27,6 +28,6 @@ readonly class MediaUpload
 
     public function withSource(?string $source): self
     {
-        return new self($this->temporaryPath, $this->originalName, $this->size, $source);
+        return new self($this->temporaryPath, $this->originalName, $this->size, $source, $this->convertToWebp);
     }
 }

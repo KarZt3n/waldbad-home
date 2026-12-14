@@ -17,8 +17,8 @@ RUN composer dump-autoload --no-dev --classmap-authoritative --no-interaction
 FROM php:8.4-apache-bookworm
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends gosu libicu-dev libjpeg62-turbo-dev libpng-dev libwebp-dev libzip-dev minify \
-    && docker-php-ext-configure gd --with-jpeg --with-webp \
+    && apt-get install -y --no-install-recommends gosu libicu-dev libavif-dev libjpeg62-turbo-dev libpng-dev libwebp-dev libzip-dev minify \
+    && docker-php-ext-configure gd --with-avif --with-jpeg --with-webp \
     && docker-php-ext-install -j"$(nproc)" exif gd intl pdo_mysql zip \
     && a2enmod deflate expires headers rewrite \
     && rm -rf /var/lib/apt/lists/*

@@ -19,6 +19,9 @@ readonly class LocalImageStorage implements ImageStorageInterface
         'image/png' => 'png',
         'image/webp' => 'webp',
         'image/gif' => 'gif',
+        'image/bmp' => 'bmp',
+        'image/x-ms-bmp' => 'bmp',
+        'image/avif' => 'avif',
     ];
 
     public function __construct(
@@ -34,7 +37,7 @@ readonly class LocalImageStorage implements ImageStorageInterface
     {
         $mimeType = (new \finfo(FILEINFO_MIME_TYPE))->file($upload->temporaryPath);
         if (!is_string($mimeType) || !isset(self::EXTENSIONS[$mimeType])) {
-            throw new BusinessRuleViolationException('Erlaubt sind ausschließlich JPEG-, PNG-, WebP- und GIF-Bilder.');
+            throw new BusinessRuleViolationException('Erlaubt sind ausschließlich JPEG-, PNG-, WebP-, GIF-, BMP- und AVIF-Bilder.');
         }
 
         $dimensions = getimagesize($upload->temporaryPath);
@@ -50,7 +53,7 @@ readonly class LocalImageStorage implements ImageStorageInterface
 
         $width = $dimensions[0];
         $height = $dimensions[1];
-        $optimized = $this->imageOptimizer->optimize($upload->temporaryPath, $mimeType);
+        $optimized = $upload->convertToWebp ? $this->imageOptimizer->convertToWebp($upload->temporaryPath, $mimeType) : null;
         if ($optimized !== null) {
             $mimeType = OptimizedImageFile::MIME_TYPE;
             $width = $optimized->width;
@@ -71,7 +74,7 @@ readonly class LocalImageStorage implements ImageStorageInterface
         $entity = new StoredImageEntity(
             id: $this->identifierGenerator->generate(),
             url: $url,
-            originalName: basename($upload->originalName),
+            originalName: $optimized?->originalNameFor($upload->originalName) ?? basename($upload->originalName),
             mimeType: $mimeType,
             size: filesize($target) ?: $upload->size,
             width: $width,
@@ -162,7 +165,7 @@ readonly class LocalImageStorage implements ImageStorageInterface
         $dimensions = [];
         foreach ($urls as $url) {
             $path = $this->uploads->filePathFromUrl($url);
-            if ($path === null || !in_array(strtolower(pathinfo($path, PATHINFO_EXTENSION)), [...self::EXTENSIONS, 'jpeg', 'avif'], true)) {
+            if ($path === null || !in_array(strtolower(pathinfo($path, PATHINFO_EXTENSION)), [...self::EXTENSIONS, 'jpeg'], true)) {
                 continue;
             }
             // Eine beschädigte Datei darf die öffentliche Seite nicht stören; sie bekommt nur keine Maße.

@@ -9,7 +9,7 @@
 import {element, field, formMessage, request, toast} from '../core.js';
 import {emptyState, searchField, treeLayout} from './ui.js';
 import {canEditModule} from './session.js';
-import {ACCEPTED_FILE_TYPES, ACCEPTED_IMAGE_TYPES, folderLabel, formatFileSize, pickFiles, slugifyFolderName} from './media.js';
+import {ACCEPTED_FILE_TYPES, ACCEPTED_IMAGE_TYPES, folderLabel, formatFileSize, pickFiles, slugifyFolderName, webpToggle} from './media.js';
 
 const TREE_LAYOUT = {storageKey: 'waldbad.admin.tree-width.media-picker', defaultWidth: 'minmax(13rem, 17rem)'};
 
@@ -94,8 +94,11 @@ const openMediaPicker = async ({kind, onSelect, getUploadSource = null, multiple
     // Bildquelle aus dem aufrufenden Formular mitliefern, damit sie wie beim bisherigen
     // Formular-Upload direkt in der Medienbibliothek landet.
     const uploadSource = () => (typeof getUploadSource === 'function' ? getUploadSource() : '') ?? '';
+    let convertToWebp = true;
+    const convertToggle = webpToggle(convertToWebp, (checked) => { convertToWebp = checked; });
     const uploadFile = (file) => {
         const body = new FormData();
+        body.append('convertToWebp', convertToWebp ? '1' : '0');
         if (editable) {
             body.append('folder', folder);
             body.append('source', uploadSource());
@@ -179,7 +182,8 @@ const openMediaPicker = async ({kind, onSelect, getUploadSource = null, multiple
         input.focus();
     };
 
-    const headerActions = element('div', {className: 'media-picker-header-actions', children: [...(multiple ? [confirmSelection] : []), uploadButton]});
+    convertToggle.hidden = uploadButton.hidden;
+    const headerActions = element('div', {className: 'media-picker-header-actions', children: [...(multiple ? [confirmSelection] : []), convertToggle, uploadButton]});
     if (editable) {
         const createFolderButton = element('button', {className: 'secondary-button', text: 'Unterordner …', attributes: {type: 'button'}});
         createFolderButton.addEventListener('click', () => openCreateFolderDialog(folder));

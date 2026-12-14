@@ -33,4 +33,12 @@ class EventTemplateCallToActionEntity
     public function getLabel(): string { return $this->label; }
     public function getUrl(): ?string { return $this->url; }
     public function getPageId(): ?string { return $this->pageId; }
+
+    public function update(int $position, string $label, ?string $url, ?string $pageId): void
+    {
+        $this->position = $position;
+        $this->label = $label;
+        $this->url = $url;
+        $this->pageId = $pageId;
+    }
 }
