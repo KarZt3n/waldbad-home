@@ -67,6 +67,33 @@ final class MediaFileUseCasesTest extends TestCase
         self::assertSame(2, $response->updatedReferences);
     }
 
+    public function testFailedReferenceUpdateKeepsTheOldImageAndDiscardsTheReplacement(): void
+    {
+        $storage = $this->createMock(MediaLibraryStorageInterface::class);
+        $storage->method('find')->willReturn($this->file('/uploads/bilder/alt.jpeg'));
+        $storage->method('store')->willReturn($this->file('/uploads/bilder/alt.webp'));
+        $storage->expects(self::once())->method('delete')->with('/uploads/bilder/alt.webp');
+        $replacements = [];
+        $usages = $this->createMock(MediaUsageSourceInterface::class);
+        $usages->expects(self::exactly(2))->method('replaceReferences')
+            ->willReturnCallback(static function (string $url, ?string $replacementUrl) use (&$replacements): int {
+                $replacements[] = [$url, $replacementUrl];
+                if ($url === '/uploads/bilder/alt.jpeg') {
+                    throw new \RuntimeException('Veranstaltung ungültig');
+                }
+
+                return 0;
+            });
+
+        try {
+            (new ReplaceMediaFileUseCase($storage, $usages))->execute(new ReplaceMediaFileRequest('/uploads/bilder/alt.jpeg', $this->upload()));
+            self::fail('Die Exception wurde nicht weitergereicht.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('Veranstaltung ungültig', $exception->getMessage());
+        }
+        self::assertSame([['/uploads/bilder/alt.jpeg', '/uploads/bilder/alt.webp'], ['/uploads/bilder/alt.webp', '/uploads/bilder/alt.jpeg']], $replacements);
+    }
+
     public function testImagesCannotBeReplacedByDocuments(): void
     {
         $storage = $this->createMock(MediaLibraryStorageInterface::class);

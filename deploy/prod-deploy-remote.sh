@@ -82,7 +82,9 @@ if [ -e "$secrets_decrypt_key" ]; then
 fi
 rm -rf "$release_dir/public/uploads"
 ln -s "$uploads_dir" "$release_dir/public/uploads"
-mkdir -p "$release_dir/var"
+mkdir -p "$release_dir/var" "$shared_dir/log"
+rm -rf "$release_dir/var/log"
+ln -s "$shared_dir/log" "$release_dir/var/log"
 
 cd "$release_dir"
 printf 'Bereite Release %s vor.\n' "$release_name"

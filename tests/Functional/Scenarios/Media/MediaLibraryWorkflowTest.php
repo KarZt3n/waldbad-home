@@ -191,6 +191,46 @@ final class MediaLibraryWorkflowTest extends WebTestCase
         self::assertSame(0o044, $permissions & 0o044, 'Der Webserver muss das Bild lesen können.');
     }
 
+    /**
+     * Ältere Dateien tragen teils die Endung `.jpeg`, neue Uploads erhalten `.jpg` bzw. `.webp`.
+     */
+    #[RequiresFunction('imagewebp')]
+    public function testJpegFileIsReplacedByJpgUpload(): void
+    {
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->loginAsAdmin()];
+        $directory = dirname(__DIR__, 4).'/public/uploads/'.self::TEST_FOLDER;
+        mkdir($directory, 0775, true);
+        $old = imagecreatetruecolor(40, 30);
+        self::assertNotFalse($old);
+        imagejpeg($old, $directory.'/vorstand.jpeg');
+        $oldUrl = '/uploads/'.self::TEST_FOLDER.'/vorstand.jpeg';
+        self::assertTrue($this->libraryItem($oldUrl)['isImage']);
+
+        foreach ([[40, 30], [1600, 1200]] as [$width, $height]) {
+            $image = imagecreatetruecolor($width, $height);
+            self::assertNotFalse($image);
+            mt_srand(3);
+            for ($y = 0; $y < $height; $y += 4) {
+                for ($x = 0; $x < $width; $x += 4) {
+                    $color = (intdiv(255 * $x, $width) + mt_rand(0, 30)) % 256 << 16 | (intdiv(255 * $y, $height) + mt_rand(0, 30)) % 256 << 8 | mt_rand(80, 120);
+                    imagefilledrectangle($image, $x, $y, $x + 3, $y + 3, $color);
+                }
+            }
+            ob_start();
+            imagejpeg($image, null, 90);
+            $jpg = (string) ob_get_clean();
+
+            $result = $this->upload('/api/admin/v1/media-library/replace', 'Vorstand Neu.jpg', $headers, ['url' => $oldUrl], $jpg);
+
+            $newUrl = $this->map($result['file'])['url'];
+            self::assertIsString($newUrl);
+            self::assertNotSame($oldUrl, $newUrl);
+            self::assertNull($this->findLibraryItem($oldUrl));
+            self::assertSame($width, $this->libraryItem($newUrl)['width']);
+            $oldUrl = $newUrl;
+        }
+    }
+
     public function testFoldersStructureDocumentsAndMovesUpdateReferences(): void
     {
         $headers = ['HTTP_X_CSRF_TOKEN' => $this->loginAsAdmin()];
@@ -376,7 +416,7 @@ final class MediaLibraryWorkflowTest extends WebTestCase
 
             return [];
         }
-        self::assertContains($this->client->getResponse()->getStatusCode(), [200, 201]);
+        self::assertContains($this->client->getResponse()->getStatusCode(), [200, 201], (string) $this->client->getResponse()->getContent());
         $data = $this->responseData();
         $url = isset($data['file']) ? $this->map($data['file'])['url'] : $data['url'];
         self::assertIsString($url);

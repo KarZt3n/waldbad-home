@@ -38,7 +38,15 @@ readonly class ReplaceMediaFileUseCase
 
             throw new BusinessRuleViolationException('Ein Bild kann nur durch ein anderes Bild ersetzt werden.');
         }
-        $updatedReferences = $this->usageSource->replaceReferences($current->url, $replacement->url);
+        try {
+            $updatedReferences = $this->usageSource->replaceReferences($current->url, $replacement->url);
+        } catch (\Throwable $exception) {
+            // Teilweise umgestellte Verweise zurücksetzen und das neue Bild verwerfen, damit das alte gültig bleibt.
+            $this->usageSource->replaceReferences($replacement->url, $current->url);
+            $this->storage->delete($replacement->url);
+
+            throw $exception;
+        }
         $this->storage->delete($current->url);
 
         return new ReplaceMediaFileResponse(file: $replacement, updatedReferences: $updatedReferences);

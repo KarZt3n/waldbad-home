@@ -177,6 +177,10 @@ Das Skript legt die Datei an, falls sie fehlt, und lädt die Konfiguration mit `
 diesen Reload wirkt eine geänderte `httpd.conf` erst nach unbestimmter Zeit; solange liefern alle Unterseiten
 außer der Startseite 404.
 
+Fehler (ab Level `error`, mit den vorangehenden Meldungen des Requests) schreibt Prod zusätzlich zu
+stderr nach `~/waldbad-home/shared/log/prod-JJJJ-MM-TT.log`; das Release verlinkt `var/log` dorthin. Es
+bleiben 30 Tagesdateien erhalten. Ansehen z. B. mit `tail -n 100 ~/waldbad-home/shared/log/prod-*.log`.
+
 Mails werden in Prod synchron im Request versendet (`MESSENGER_TRANSPORT_DSN=sync://`), weil auf dem
 Webspace kein dauerhafter Worker und kein Cron läuft.
 
